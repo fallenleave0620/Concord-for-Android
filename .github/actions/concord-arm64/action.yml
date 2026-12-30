@@ -17,7 +17,8 @@ runs:
         [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
         export RUSTUP_TOOLCHAIN="$version"
         rustup toolchain install "$version" --profile minimal --target aarch64-linux-android
-        cargo build --locked --release --target aarch64-linux-android -p concord-desktop --bin concord
+        # Match bins/android/build.rs: BoringSSL also needs the NDK C++ ABI runtime.
+        cargo rustc --locked --release --target aarch64-linux-android -p concord-desktop --bin concord -- -C link-arg=-lc++abi
         mkdir ../dist
         cp target/aarch64-linux-android/release/concord ../dist/concord-android-arm64
         cd ../dist
