@@ -25,6 +25,7 @@ const (
 )
 
 type settings struct {
+	Tuning     *tuning `yaml:"tuning,omitempty"`
 	Mode       string
 	Apps       appSettings
 	Bypass     struct{ IPv4, IPv6 *bool }
@@ -40,6 +41,7 @@ func (s rootState) settings() settings {
 }
 
 type diskState struct {
+	tuning  tuning
 	digests map[string][sha256.Size]byte
 	rootState
 	document yaml.Node
@@ -84,7 +86,8 @@ func readLayout(root, settingsName string) (diskState, error) {
 	}
 	d.digests = make(map[string][sha256.Size]byte)
 	h := sha256.New()
-	var cfg settings
+	d.tuning = defaultTuning()
+	cfg := settings{Tuning: &d.tuning}
 	for _, name := range []string{settingsName, profileFile, dbFile, slotFile} {
 		b, err := regular(filepath.Join(root, name))
 		if err != nil || !utf8.Valid(b) {
@@ -97,9 +100,10 @@ func readLayout(root, settingsName string) (diskState, error) {
 		case settingsName:
 			dec := yaml.NewDecoder(bytes.NewReader(b))
 			dec.KnownFields(true)
-			if yaml.Unmarshal(b, &d.document) != nil || !stateTree(&d.document, "") || dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || cfg.Bypass.IPv4 == nil || cfg.Bypass.IPv6 == nil {
+			if yaml.Unmarshal(b, &d.document) != nil || !stateTree(&d.document, "") || dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || cfg.Tuning == nil || !cfg.Tuning.valid() || cfg.Bypass.IPv4 == nil || cfg.Bypass.IPv6 == nil {
 				return d, badState
 			}
+			d.tuning = *cfg.Tuning
 			d.Schema, d.Mode, d.Apps, d.Secret = 1, cfg.Mode, cfg.Apps, cfg.Controller.Secret
 			for _, enabled := range []bool{*cfg.Bypass.IPv4, *cfg.Bypass.IPv6} {
 				if enabled {
@@ -139,6 +143,13 @@ func (d diskState) snapshot(run string) error {
 	if err := atomicStateFile(stamp, nil); err != nil {
 		return err
 	}
+	tune, err := json.Marshal(d.tuning)
+	if err != nil {
+		return err
+	}
+	if err := atomicStateFile(filepath.Join(run, tuningFile), tune); err != nil {
+		return err
+	}
 	if err := d.export(run); err != nil {
 		return err
 	}
@@ -150,11 +161,16 @@ func (d diskState) snapshot(run string) error {
 func patchSettings(dst, src *yaml.Node) {
 	if src.Kind == yaml.MappingNode {
 		for i := 0; i < len(src.Content); i += 2 {
+			found := false
 			for j := 0; j < len(dst.Content); j += 2 {
 				if dst.Content[j].Value == src.Content[i].Value {
+					found = true
 					patchSettings(dst.Content[j+1], src.Content[i+1])
 					break
 				}
+			}
+			if !found {
+				dst.Content = append(dst.Content, src.Content[i], src.Content[i+1])
 			}
 		}
 	} else if src.Kind == yaml.SequenceNode {
@@ -164,7 +180,8 @@ func patchSettings(dst, src *yaml.Node) {
 		if !reflect.DeepEqual(before, after) {
 			dst.Content = src.Content
 		}
-	} else if dst.Value != src.Value {
+	} else if dst.Kind != src.Kind || dst.Value != src.Value || dst.ShortTag() != src.ShortTag() {
+		dst.Kind, dst.Content, dst.Alias = src.Kind, nil, nil
 		dst.Value, dst.Tag, dst.Style = src.Value, src.Tag, src.Style
 	}
 }
@@ -291,7 +308,10 @@ func initState(root string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := yaml.Marshal(s.settings())
+	initial := s.settings()
+	tune := defaultTuning()
+	initial.Tuning = &tune
+	cfg, err := yaml.Marshal(initial)
 	if err != nil {
 		return err
 	}
@@ -300,6 +320,8 @@ func initState(root string) error {
 # mode：tun、tproxy、redir 为透明接管；mixed 只提供本地代理端口，不按应用接管。
 # apps.policy：all 接管全部应用，deny 排除名单内应用，allow 仅接管名单内应用。
 # apps.packages 填应用包名，例如 [com.example.app]；空名单写 []，allow 至少需要一个包名。
+# tuning：mode 为 inherit 跟随配置、off 关闭、gentle 温和回收、active 强保护（可能断连）。
+# limit / margin 单位 MiB，0 自动或 64–4096；固定 limit 时 margin 应小于 limit 的 1/4。订阅 Smart 的 interval 30–3600 秒，tolerance 0–2000 毫秒。
 # bypass：仅在 tproxy 模式下生效。ipv4 和 ipv6 分别控制国内 IP 绕过，true 开启，false 关闭。
 `
 	if err := installOnce(filepath.Join(root, dbFile), db); err != nil {

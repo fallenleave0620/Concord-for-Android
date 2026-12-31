@@ -29,3 +29,11 @@ pre#report{font:13px/1.65 monospace;white-space:pre-wrap;max-height:46vh;overflo
 #list label{padding:6px 0;gap:10px}
 #list label>span{min-width:0}
 #list label:has(:checked){background:var(--tint)}
+#performance label{justify-content:space-between;padding:8px 0;font-size:14px}
+#performance input,#performance select{width:48%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:14px;color:var(--text);background:var(--soft);font:inherit;font-size:16px}
+#performance h3{font-size:16px;margin:20px 0 0}
+#performance .row button{flex:1}#performance details[open]{padding-bottom:12px}
+#tuneMessage,#pressureMessage{color:var(--accent);overflow-wrap:anywhere}
+.memGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;color:var(--sub);font-size:13px}
+.memGrid div{padding:12px;background:var(--soft);border-radius:16px}.memGrid strong{display:block;color:var(--text);font-size:16px;overflow-wrap:anywhere}
+#pressureEvents{max-height:32vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 system-ui;user-select:text}

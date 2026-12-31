@@ -55,7 +55,7 @@ for license_name in ("Concord-LICENSE", "Concord-THIRD_PARTY_NOTICES.md"):
     files["META-INF/licenses/" + license_name] = (root/"licenses"/license_name).read_bytes()
 for resource in ("index.html", "control.js", "style.css"):
     files["webroot/" + resource] = (Path("webui")/resource).read_bytes()
-for part in ("apps", "config", "network", "rules", "service", "upgrade", "diagnostics"):
+for part in ("apps", "config", "network", "rules", "service", "upgrade", "diagnostics", "pressure"):
     files[f"internal/scripts/{part}.sh"] = Path(f"concord/scripts/{part}.sh").read_bytes()
 import os, subprocess, tempfile
 env = dict(os.environ, GOOS="android", GOARCH="arm64", CGO_ENABLED="0")

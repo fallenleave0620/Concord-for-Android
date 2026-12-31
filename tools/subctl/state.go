@@ -304,6 +304,13 @@ func stateCommand(args []string) bool {
 		return false
 	}
 	switch args[0] {
+	case "tune-get", "tune-set":
+		t, err := runTuning(args)
+		need(err == nil, "调优参数或配置无效，请检查设置后重试")
+		if args[0] == "tune-get" {
+			output(t)
+		}
+		return true
 	case "backup", "backups", "restore":
 		need(runBackup(args, os.Stdout) == nil, "备份或恢复失败，请检查配置和备份目录")
 		return true

@@ -185,6 +185,7 @@ function buttons(){
   $("power").disabled=busy||!mode
   $("pause").disabled=busy||!online
   $("key").disabled=busy||!mode
+  tuneGuard()
   $("firstSub").disabled=busy||!libraryReady
   if(paused){
     for(const id of ["save","applyCN","updateCN","saveSub","syncAll","updateAll"])$(id).disabled=true
@@ -341,6 +342,88 @@ function load(raw){
   for(const p of missing)groups.push({uid:"",names:[p],types:new Set(["missing"])})
   saved=value();draw()
 }
+const memHints={
+  inherit:"使用生效配置中的内存保护参数。出厂配置默认关闭。",
+  off:"即使本地配置启用了保护，也强制关闭。",
+  gentle:"内存紧张时回收可释放的缓存，不主动断开连接。",
+  active:"内存紧张时可能断开连接、重置会话及 DNS。建议先试温和保护。"
+}
+const tuneKeys={limit:"memLimit",margin:"memMargin",interval:"smartInterval",tolerance:"smartTolerance"}
+let tuneSaved=null
+function tuneFields(){
+  const chosenMode=$("memMode").value
+  $("thresholds").hidden=!["gentle","active"].includes(chosenMode)
+  $("memHint").textContent=memHints[chosenMode]||""
+  $("tuneMessage").textContent=""
+}
+function tuneGuard(){
+  const locked=!mode||online||paused
+  $("tuneGuard").textContent=locked?"请先到概览停止核心，暂停代理仍在运行。":"保存后到概览启动服务生效。"
+  $("tuneSave").disabled=busy||locked||!tuneSaved
+}
+function validateTune(o){
+  if(!Object.prototype.hasOwnProperty.call(memHints,o.mode))throw Error("请选择有效的内存保护模式")
+  const valid=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max
+  if(![o.limit,o.margin].every(n=>n===0||valid(n,64,4096)))throw Error("内存参数应为 0 或 64–4096 之间的整数（MiB）")
+  if(o.limit>0&&o.margin*4>=o.limit)throw Error("固定阈值下，安全余量必须小于进程阈值的 1/4，或设为 0 使用默认值")
+  if(!valid(o.interval,30,3600))throw Error("测速间隔应为 30–3600 之间的整数（秒）")
+  if(!valid(o.tolerance,0,2000))throw Error("切换容差应为 0–2000 之间的整数（毫秒）")
+}
+function currentTune(){
+  const o={mode:$("memMode").value}
+  for(const [key,id] of Object.entries(tuneKeys)){
+    const v=$(id).value
+    o[key]=/^\d+$/.test(v)?Number(v):NaN
+  }
+  if($("thresholds").hidden)o.limit=o.margin=0
+  return o
+}
+async function tune(save){
+  if(busy)return
+  if(save&&(!mode||online||paused||!tuneSaved))return
+  const msg=$("tuneMessage")
+  if(!save&&tuneSaved&&!confirm("重新读取将放弃尚未保存的参数，继续？"))return
+  busy=true;buttons();msg.textContent=save?"正在保存…":"正在读取…"
+  try{
+    if(save){
+      const o=currentTune();validateTune(o)
+      if(o.mode==="active"&&!confirm("主动保护在内存紧张时可能断开连接、重置会话及 DNS。确认启用？")){msg.textContent="已取消，未保存";return}
+      await run(ctl+"tune-set "+enc(o))
+      tuneSaved=o;msg.textContent="参数已保存，请到概览启动服务。"
+    }else{
+      const o=JSON.parse(await run(ctl+"tune-get"));validateTune(o)
+      $("memMode").value=o.mode
+      for(const [key,id] of Object.entries(tuneKeys))$(id).value=String(o[key])
+      tuneSaved=o;tuneFields();$("tuneFields").hidden=false
+    }
+  }catch(e){msg.textContent=save?"保存失败："+e.message:"参数读取失败，请检查模块设置后重新读取。"}
+  finally{busy=false;buttons()}
+}
+async function pressureRead(){
+  if(busy)return
+  busy=true;buttons();$("pressureData").hidden=true
+  const msg=$("pressureMessage");msg.textContent="正在读取…"
+  try{
+    const p=JSON.parse(await run(ctl+"pressure"))
+    const known=n=>Number.isSafeInteger(n)&&n>=0
+    const size=n=>known(n)?bytes(n*1024):"—"
+    $("memRss").textContent=size(p.rss);$("memPeak").textContent=size(p.peak)
+    $("memAvailable").textContent=size(p.available);$("memUptime").textContent=duration(p.uptime)
+    const counts=[["压力升高",p.armed],["温和保护",p.gentle],["主动保护",p.active],["压力缓解",p.eased]]
+    $("pressureCounts").textContent=counts.map(([name,n])=>name+"："+(known(n)?n+" 次":"—")).join(" · ")
+    $("pressureEvents").textContent=Array.isArray(p.events)&&p.events.length?p.events.join("\n"):"未读取到压力事件"
+    msg.textContent="更新于 "+new Date().toLocaleTimeString()+" · — 表示不可用";$("pressureData").hidden=false
+  }catch{msg.textContent="无法读取内存统计，请稍后重试。"}
+  finally{busy=false;buttons()}
+}
+$("memMode").onchange=tuneFields
+for(const id of Object.values(tuneKeys))$(id).oninput=tuneFields
+$("tuneSave").onclick=()=>tune(true)
+$("tuneReload").onclick=()=>tune(false)
+$("pressureRead").onclick=pressureRead
+$("tuning").ontoggle=()=>{if($("tuning").open&&!tuneSaved)tune(false)}
+$("pressure").ontoggle=()=>{if($("pressure").open)pressureRead()}
+
 let reportText=""
 function filterReport(){
   const q=$("filter").value.trim().toLowerCase()
@@ -391,7 +474,9 @@ async function tool(action,id){
       case "backup":await run(ctl+"backup");message="已备份到本机";await versions();break
       case "backups":await versions();break
       case "restore":
-        await run(ctl+"restore "+id);closeSub();await refresh();await versions()
+        await run(ctl+"restore "+id);closeSub()
+        tuneSaved=null;$("tuneFields").hidden=true;$("tuning").open=false;$("tuneMessage").textContent=""
+        await refresh();await versions()
         message="已恢复。请检查配置，再启动服务。";break
       case "check":await run(ctl+"check");message="配置校验通过，未重启服务";break
       case "diagnose":showPage("more");report("本机诊断",await run(ctl+"diagnose"));break

@@ -79,14 +79,24 @@ func main() {
 	db.primary()
 	if op == "render" {
 		mode := os.Getenv("CONCORD_MODE")
+		tune, err := loadTuning()
+		need(err == nil, "调优参数无效")
+		var body string
 		if len(db.Items) > 0 {
-			fmt.Print(aggregateMode(db, mode))
-		} else if mode == "tproxy" {
+			body = aggregateMode(db, mode)
+		} else if mode == "tproxy" || tune.Mode != "inherit" {
 			profile, err := os.ReadFile("profile.yaml")
 			need(err == nil, "无法读取本地配置")
-			if string(profile) == defaultsYAML {
-				fmt.Print(encodeProfile(routingDefaults(mode)))
+			if mode == "tproxy" && string(profile) == defaultsYAML {
+				body = encodeProfile(routingDefaults(mode))
+			} else if tune.Mode != "inherit" {
+				body = string(profile)
 			}
+		}
+		if body != "" {
+			body, err = tune.apply(body, len(db.Items) > 0)
+			need(err == nil, "无法应用调优配置")
+			fmt.Print(body)
 		}
 		return
 	}

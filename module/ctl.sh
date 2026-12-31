@@ -26,6 +26,8 @@ load_scripts || fail "Incomplete control scripts"
 
 # Diagnostics must work even when migration or snapshot export failed.
 case "${1:-}" in
+  pressure) . "$M/internal/scripts/pressure.sh" || exit 1; pressure; exit $?;;
+  tune-get) exec "$M/internal/bin/subctl" tune-get "$ROOT";;
   metrics) metrics; exit $?;;
   diagnose) mode=unknown; if [ -s mode ]; then read -r mode < mode || mode=unknown; fi; diagnose; exit $?;;
   log) safe_log "$2"; exit $?;;
@@ -116,6 +118,11 @@ case "$1" in
   pause|resume) toggle_proxy "$1";;
   stop) finish; echo Stopped;;
   reap) if [ "$(cat pid 2>/dev/null)" = "$2" ]; then echo "$(date) reap pid=$2 reason=$3" >>"$L/boot.log"; finish; fi;;
+  tune-set)
+    [ "$#" -eq 2 ] || fail "缺少调优配置"
+    if alive || [ -e running ] || [ -e paused ]; then fail "请先停止核心，再保存调优参数"; fi
+    "$M/internal/bin/subctl" tune-set "$ROOT" "$2" || fail "调优参数无效，未保存"
+    "$M/internal/bin/subctl" state-export "$ROOT" "$R" || fail "参数已保存，快照刷新失败，请检查配置";;
   backup) "$M/internal/bin/subctl" backup "$ROOT";;
   restore)
     if alive || [ -e running ] || [ -e paused ]; then fail "请先停止核心，再恢复配置"; fi
@@ -124,7 +131,7 @@ case "$1" in
   check)
     (
       D=$(mktemp -d "$R/check.XXXXXX") || exit 1
-      trap 'rm -f "$D"/mode "$D"/secret "$D"/apps "$D"/cn.state "$D"/subs.json "$D"/profile.yaml "$D"/.state-revision "$D"/sub.body "$D"/sub.check.yaml; rmdir "$D"' EXIT
+      trap 'rm -f "$D"/mode "$D"/secret "$D"/apps "$D"/cn.state "$D"/subs.json "$D"/profile.yaml "$D"/tuning.json "$D"/.state-revision "$D"/sub.body "$D"/sub.check.yaml; rmdir "$D"' EXIT
       cd "$D" && "$M/internal/bin/subctl" state-export "$ROOT" "$D" &&
         read -r mode < mode && render "$mode" check
     ) >"$L/check.log" 2>&1 || fail "配置校验失败，请查看校验日志";;
