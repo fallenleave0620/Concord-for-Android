@@ -5,7 +5,7 @@
 - 分应用名单优先显示系统应用名，支持名称、包名、UID 搜索。
 - 默认使用 GeoSite + GeoIP；仅 TProxy 使用 IPv4/IPv6 CN 网段。保留自定义模板。
 - 程序资源归入 internal，配置增加中文说明。许可随 ZIP 分发，不安装到手机。
-- GitHub Actions 从锁定源码编译。预发布版，尚未真机验收。
+- GitHub Actions 复用已校验的 Release 补丁核心并构建模块。预发布版，尚未真机验收。
 
 # Concord Root v0.8.0 · arm64
 

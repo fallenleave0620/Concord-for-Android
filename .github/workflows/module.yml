@@ -12,26 +12,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: concord-net/concord
-          ref: fcd534e14290150415c52bff02509ad330499105
-          path: source
-          persist-credentials: false
-      - name: Check module and apply Root TUN patch
+      - name: Test module
         run: |
-          git -C source apply ../module/root-tun.patch
           cd subscriptions
           go test -count=1 ./...
           go vet ./...
           cd ..
           node --check module/webroot/control.js
           for t in test*.sh; do sh "$t"; done
-      - uses: ./.github/actions/concord-arm64
+      - name: Verify and reuse released Root TUN core
+        run: python3 release_core.py
       - name: Package and verify ZIP
         run: |
           mkdir output
-          python3 pack.py dist/concord-android-arm64 output
+          python3 pack.py concord-android-arm64 output
           cd output
           unzip -tq *.zip
           sha256sum *.zip > SHA256SUMS

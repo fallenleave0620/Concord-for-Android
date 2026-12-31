@@ -8,7 +8,7 @@ Magisk / KernelSU 代理模块，支持 TUN、TProxy、Redir、Mixed、分应用
 
 ## 构建和开源许可
 
-[模块工作流](.github/workflows/module.yml) 从固定上游提交应用补丁，以锁定依赖编译 Android arm64 核心、Go 配置助手和应用标签 DEX。构建与发布分开，校验公开下载后再更新 KernelSU 清单。
+[模块工作流](.github/workflows/module.yml) 复用 [v0.8.0 Release](https://github.com/fallenleave0620/concord/releases/tag/module-v0.8.0) 的 Root TUN 核心，校验 ZIP 与核心 SHA-256 后只编译 Go 配置助手和应用标签 DEX。构建与发布分开，校验公开下载后再更新 KernelSU 清单。
 
 | 组件与对应源码 | 许可及说明 |
 | --- | --- |
@@ -17,4 +17,4 @@ Magisk / KernelSU 代理模块，支持 TUN、TProxy、Redir、Mixed、分应用
 | [Go](https://go.dev/LICENSE) / [go-yaml v3.0.1](https://github.com/go-yaml/yaml/tree/v3.0.1) | BSD-3-Clause / MIT 及 Apache-2.0，保留 NOTICE |
 | [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) / [china-operator-ip](https://github.com/gaoyifan/china-operator-ip) | GeoSite、GeoIP 及 CN 双栈网段，数据归各上游作者所有，适用各自的许可与来源声明。 |
 
-分发包保留 `META-INF/licenses/` 中的许可文本与声明。安装时排除 `META-INF/`，这些文件不进入手机模块目录。核心对应源码由上表固定提交、补丁及本分支构建脚本组成。
+分发包保留 `META-INF/licenses/` 中的许可文本与声明。安装时排除 `META-INF/`，这些文件不进入手机模块目录。核心对应源码由上表固定提交、补丁及[原始构建脚本](https://github.com/fallenleave0620/concord/tree/bd82677f/.github)组成。
