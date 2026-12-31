@@ -9,28 +9,45 @@ dns:
   listen: 127.0.0.1:1053
   ipv6: true
   enhanced-mode: redir-host
-  nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
+  default-nameserver: [https://223.5.5.5/dns-query, https://223.6.6.6/dns-query]
+  proxy-server-nameserver: [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
+  direct-nameserver: [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
+  nameserver: ["https://1.1.1.1/dns-query#Proxy", "https://8.8.8.8/dns-query#Proxy"]
+  nameserver-policy:
+    '+.cn': [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
+    'rule-set:cc-cn': [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
 
-# 方式一：把 proxies: [] 换成可信节点列表，在下方 proxies 中添加节点名。
+# 通过 WebUI 添加订阅。手动维护时请同步修改 Proxy 成员。
 proxies: []
-# 方式二：取消下方 provider 块和 use 行的注释，替换为自己的 Clash 节点订阅。
-# proxy-providers:
-#   airport:
-#     type: http
-#     url: "https://example.invalid/replace-me"
-#     path: ./providers/airport.yaml
-#     interval: 86400
 proxy-groups:
   - name: Proxy
     type: select
     proxies: [DIRECT]
-    # use: [airport]
+rule-providers:
+  cc-cn: {type: file, behavior: domain, format: text, path: ./providers/cc-cn.txt}
+  cc-global: {type: file, behavior: domain, format: text, path: ./providers/cc-global.txt}
+  cc-v4: {type: file, behavior: ipcidr, format: text, path: ./providers/cc-v4.txt}
+  cc-v6: {type: file, behavior: ipcidr, format: text, path: ./providers/cc-v6.txt}
 rules:
-  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - DOMAIN,localhost,DIRECT
+  - DOMAIN-SUFFIX,local,DIRECT
+  - DOMAIN-SUFFIX,lan,DIRECT
+  - DOMAIN-SUFFIX,home.arpa,DIRECT
+  - IP-CIDR,0.0.0.0/8,DIRECT,no-resolve
   - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
   - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
   - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,224.0.0.0/4,DIRECT,no-resolve
+  - IP-CIDR6,::1/128,DIRECT,no-resolve
   - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+  - IP-CIDR6,fe80::/10,DIRECT,no-resolve
+  - IP-CIDR6,ff00::/8,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,cn,DIRECT
+  - RULE-SET,cc-cn,DIRECT
+  - RULE-SET,cc-global,Proxy
+  - RULE-SET,cc-v4,DIRECT,no-resolve
+  - RULE-SET,cc-v6,DIRECT,no-resolve
   - MATCH,Proxy

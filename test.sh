@@ -49,8 +49,20 @@ grep -q "nat -D OUTPUT" trace
 echo "PASS: render, dual stack, partial failure, cleanup, mixed and redir"
 unset reject
 cmd() {
+  case " $* " in
+    *" -s "*) printf "%s\n" "package:android uid:1000" "package:com.shared uid:10001"; return;;
+    *" -3 "*) printf "%s\n" "package:com.beta uid:10001" "package:com.alpha uid:10000" "package:com.second uid:110001"; return;;
+  esac
   printf "%s\n" "package:com.alpha uid:10000" "package:com.beta uid:10001" "package:com.shared uid:10001" "package:com.last uid:99999" "package:android uid:1000"
 }
+app_catalog >catalog
+grep -qx "android 1000 system" catalog
+grep -qx "com.shared 10001 system" catalog
+grep -qx "com.beta 10001 user" catalog
+[ "$(wc -l <catalog)" -eq 4 ]
+printf "allow\nandroid\n" >apps
+if ranges apps; then exit 8; fi
+echo "PASS: system and user catalog, shared UID, low-UID exclusion"
 printf 'allow\ncom.beta\n' > apps
 : >trace; mode=tun; setup_net
 grep -q "uidrange 10001-10001" trace

@@ -120,28 +120,44 @@ $("updateCN").onclick=()=>act("cn-update")
 showPage(page)
 function buttons(){
   const readyCN=mode==="tproxy"&&!!cnSaved
-  document.querySelectorAll("button,input,textarea,select").forEach(b=>b.disabled=busy)
+  document.querySelectorAll("button,input,textarea,select").forEach(b=>b.disabled=busy||b.dataset.locked==="1")
   $("applyCN").disabled=busy||!readyCN||flags()===cnSaved
   $("updateCN").disabled=busy||!readyCN||flags()!==cnSaved
-  $("save").disabled=busy||saved===value()||(kind==="allow"&&!groups.some(g=>g.uid&&g.names.some(p=>chosen.has(p))))
+  $("save").disabled=busy||saved===value()||(kind==="allow"&&!groups.some(g=>+g.uid>=10000&&g.names.some(p=>chosen.has(p))))
   $("openGroups").disabled=$("panel").disabled=$("restart").disabled=busy||!online
   $("power").disabled=busy||!mode
 }
+// Android pm exposes package names, not localized labels. Keep identifiers visible.
+const appAliases=new Map(Object.entries({
+  "com.tencent.mm":"微信","com.tencent.mobileqq":"QQ","com.eg.android.AlipayGphone":"支付宝",
+  "com.android.chrome":"Chrome","org.mozilla.firefox":"Firefox","com.android.settings":"设置",
+  "com.android.systemui":"系统界面","com.google.android.gms":"Google Play 服务",
+  "com.android.vending":"Google Play 商店","com.google.android.youtube":"YouTube",
+  "org.telegram.messenger":"Telegram","com.taobao.taobao":"淘宝","com.jingdong.app.mall":"京东",
+  "tv.danmaku.bili":"哔哩哔哩","com.ss.android.ugc.aweme":"抖音","com.xingin.xhs":"小红书"
+}))
+let scope="all"
 function draw(){
-  $("editor").hidden=kind==="all"
-  $("help").textContent=({all:"接管主用户普通应用。已选名单保留，但不生效。",deny:"选中的应用绕过代理，其余接管。",allow:"只接管选中的应用，至少选择一个已安装应用。"})[kind]+" 三种接管方式共用名单，共享 UID 的应用同时生效。"
+  $("help").textContent=({all:"接管全部普通应用。可预选名单，切换黑白名单后生效。",deny:"选中的应用绕过代理，其余接管。",allow:"只接管选中的应用，至少选择一个可代理应用。"})[kind]+" 共享 UID 同时生效，UID 低于 10000 的系统服务仅展示。"
   document.querySelectorAll("[data-type]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.type===kind))
+  document.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.scope===scope))
   const list=$("list"), q=$("query").value.trim().toLowerCase()
   list.replaceChildren(); let count=0
-  for(const {names,uid} of groups){
-    const checked=names.some(n=>chosen.has(n))
-    if((only&&!checked)||!(names.join(" ")+" "+uid).toLowerCase().includes(q))continue
+  for(const {names,uid,types} of groups){
+    const checked=names.some(n=>chosen.has(n)), locked=uid!=="" && +uid<10000
+    if((only&&!checked)||(scope!=="all"&&!types.has(scope)))continue
+    const labels=names.map(n=>appAliases.get(n)).filter(Boolean).join(" · ")
+    const packages=names.join(" · ")
+    if(!(labels+" "+packages+" "+uid).toLowerCase().includes(q))continue
     count++
     const row=document.createElement("label"),text=document.createElement("span"),sub=document.createElement("small"),box=document.createElement("input")
-    box.type="checkbox";box.checked=checked;box.disabled=busy
-    text.textContent=names.join(" · ");sub.textContent=uid?"UID "+uid+(names.length>1?" · 共享":""):"未安装 · 不生效"
+    box.type="checkbox";box.checked=checked;box.dataset.locked=locked?"1":"0"
+    text.textContent=labels||packages
+    if(labels){const line=document.createElement("small");line.textContent=packages;text.append(line)}
+    const type=[types.has("system")?"系统":"",types.has("user")?"用户":""].filter(Boolean).join(" / ")
+    sub.textContent=uid?`${type} · UID ${uid}${names.length>1?" · 共享":""}${locked?" · 不可代理":""}`:"未安装 · 不生效"
     text.append(sub);row.append(text,box);list.append(row)
-    box.onchange=()=>{for(const p of names)box.checked?chosen.add(p):chosen.delete(p);if(only)draw();else updateCount(count)}
+    box.onchange=()=>{if(locked)return;for(const p of names)box.checked?chosen.add(p):chosen.delete(p);if(only)draw();else updateCount(count)}
   }
   if(!count)list.textContent="没有匹配的应用"
   updateCount(count)
@@ -153,13 +169,13 @@ function load(raw){
   chosen=new Set(lines.splice(0,cut).filter(validPkg));lines.shift()
   const byUid=new Map(), missing=new Set(chosen)
   for(const s of lines){
-    const [p,uid]=s.split(" ");if(!validPkg(p)||!/^\d{5}$/.test(uid))continue
-    if(!byUid.has(uid))byUid.set(uid,[])
-    byUid.get(uid).push(p);missing.delete(p)
+    const [p,uid,type="user"]=s.split(" ");if(!validPkg(p)||!/^[0-9]{1,5}$/.test(uid)||!["system","user"].includes(type))continue
+    if(!byUid.has(uid))byUid.set(uid,{names:[],uid,types:new Set()})
+    const group=byUid.get(uid);group.names.push(p);group.types.add(type);missing.delete(p)
   }
-  groups=[...byUid].map(([uid,names])=>({uid,names})).sort((a,b)=>a.names[0].localeCompare(b.names[0]))
-  for(const p of missing)groups.push({uid:"",names:[p]})
-  saved=value();only=false;$("selected").setAttribute("aria-pressed",false);$("query").value="";draw()
+  groups=[...byUid.values()].sort((a,b)=>(+a.uid<10000)-(+b.uid<10000)||a.names[0].localeCompare(b.names[0]))
+  for(const p of missing)groups.push({uid:"",names:[p],types:new Set()})
+  saved=value();draw()
 }
 async function refresh(){
   mode="";online=false;cnSaved=""
@@ -203,6 +219,7 @@ async function act(a){
   }catch(e){$("note").textContent=e.message;if(!mode)$("state").textContent="连接失败";else if(a!=="status")await refresh().catch(()=>{})}
   finally{busy=false;buttons()}
 }
+document.querySelectorAll("[data-scope]").forEach(b=>b.onclick=()=>{scope=b.dataset.scope;draw()})
 $("query").oninput=draw
 $("selected").onclick=()=>{only=!only;$("selected").setAttribute("aria-pressed",only);draw()}
 $("clear").onclick=()=>{chosen.clear();draw()}

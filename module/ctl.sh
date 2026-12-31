@@ -27,6 +27,13 @@ render() {
     "$M/subctl" render $which_db >sub.body || return 1
     if [ -s sub.body ]; then src=sub.body; fi
   fi
+  # Only migrate an untouched stock profile after a successful startup.
+  if [ "$src" = profile.yaml ] && [ -f "$M/cn/cc-cn.txt" ] && command -v sha256sum >/dev/null; then
+    oldsum=$(sha256sum profile.yaml) || return 1
+    if [ "${oldsum%% *}" = d1b7ac7d51ad3394b7e7986bcd7de42deeb1af42500b496225154e58e9e6ec55 ]; then
+      src=$M/config.yaml
+    fi
+  fi
   if grep -Eq "^(port|mixed-port|redir-port|socks-port|tproxy-port|allow-lan|bind-address|external-controller[^:]*|external-ui[^:]*|secret|tun|listeners)[[:space:]]*:|^---|^\.\.\." "$src"; then
     echo "Remove module-owned fields from profile.yaml" >&2; return 1
   fi
@@ -76,6 +83,18 @@ packages() {
   printf '%s\n' "$raw" | kawk '
     /^package:[a-zA-Z0-9_.]+ uid:[0-9]+/ {
       split($1,p,":"); split($2,u,":"); if (u[2]>=10000 && u[2]<=99999) { print p[2],u[2]; n++ }
+    } END { if (!n) exit 1 }'
+}
+# Display system UIDs too, but never include them in packages() for routing.
+app_catalog() {
+  system=$(cmd package list packages -U -s --user 0) || return 1
+  user=$(cmd package list packages -U -3 --user 0) || return 1
+  { printf "%s\n" "$system"; echo --; printf "%s\n" "$user"; } | kawk '
+    BEGIN { type="system" }
+    $0=="--" { type="user"; next }
+    /^package:[a-zA-Z0-9_.]+ uid:[0-9]+/ {
+      split($1,p,":"); split($2,u,":")
+      if (u[2] <= 99999 && !seen[p[2]]++) { print p[2],u[2],type; n++ }
     } END { if (!n) exit 1 }'
 }
 policy() { if [ -f apps ]; then cat apps; else echo all; fi; }
@@ -355,6 +374,18 @@ start() {
   fi
   cleanup
   if [ "$mode" = tun ] && [ -e /sys/class/net/ccord0 ]; then fail "ccord0 occupied"; fi
+  # File providers are resolved below Concord home. Only copy validated data, not code.
+  cn_read || fail cn.state
+  mkdir -p "$H/providers" || fail providers
+  for key in cc-cn cc-global cc-v4 cc-v6; do
+    case $key in
+      cc-v4) data=$cndir/ipv4-cn-ip;;
+      cc-v6) data=$cndir/ipv6-cn-ip;;
+      *) data=$M/cn/$key.txt;;
+    esac
+    dst=$H/providers/$key.txt
+    [ -s "$data" ] && cp "$data" "$dst.new" && mv -f "$dst.new" "$dst" || fail "Rule data: $key"
+  done
   mkdir -p "$H/ui-official" || fail ui
   cp -R "$M/ui/." "$H/ui-official/" || fail ui
   render "$mode" >check.log 2>&1 || fail "Check $D/check.log"
@@ -368,6 +399,9 @@ start() {
     sleep 1; n=$((n+1))
   done
   if ! setup_net || ! alive; then finish; fail "Routing failed; stopped"; fi
+  if [ "$src" = "$M/config.yaml" ] && [ "$(sha256sum profile.yaml)" = "${oldsum:-}" ]; then
+    cp "$src" profile.new && mv -f profile.new profile.yaml || echo "Default migration deferred" >&2
+  fi
   echo "$mode" > running
   nohup /system/bin/sh "$M/ctl.sh" watch "$pid" </dev/null >>boot.log 2>&1 &
   echo "Running $mode ($pid)"
@@ -449,7 +483,7 @@ case "$1" in
     echo "$cnflags"
     for fam in 4 6; do kawk 'END {print NR}' "$cndir/ipv$fam-cn-ip" || fail list; done
     cat "$cndir/stamp" || fail stamp;;
-  list-apps) [ "$mode" != mixed ] || fail mixed; policy && echo -- && packages || fail "无法读取应用列表";;
+  list-apps) [ "$mode" != mixed ] || fail mixed; policy && echo -- && app_catalog || fail "无法读取应用列表";;
   watch)
     while alive && [ "$pid" = "$2" ]; do
       sleep 5

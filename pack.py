@@ -69,6 +69,14 @@ for family, source_name in [(4, "china.txt"), (6, "china6.txt")]:
     require(all(n.version == family and n.prefixlen >= (8 if family == 4 else 16) for n in nets), "bad prefix")
     files[f"cn/ipv{family}-cn-ip"] = ("\n".join(map(str, nets)) + "\n").encode()
     print(f"IPv{family}: {len(nets)}")
+# Ship text data only. Refuse truncated or malformed upstream lists.
+for key, source_name, floor, probe in [("cc-cn", "cn", 50000, "+.baidu.com"), ("cc-global", "geolocation-!cn", 12000, "+.github.com")]:
+    url = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/" + source_name + ".list"
+    entries = fetch(url).decode("ascii").splitlines()
+    require(floor <= len(entries) <= 400000 and probe in entries, "incomplete " + key)
+    require(all(re.fullmatch(r"(?:[+][.])?[A-Za-z0-9_.-]{1,253}", d) for d in entries), "invalid domain list")
+    files[f"cn/{key}.txt"] = ("\n".join(entries)+"\n").encode()
+    print(key, len(entries), digest(files[f"cn/{key}.txt"]))
 files["cn/stamp"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ\n").encode()
 props = dict(line.split("=", 1) for line in files["module.prop"].decode().splitlines())
 require(props["id"] == "concord_root" and props["version"].split()[0] == version

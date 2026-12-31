@@ -37,7 +37,14 @@ func split(s string) []string {
 }
 func apply(d object, o Options) object {
 	if d == nil {
-		d = object{"enable": true, "enhanced-mode": "redir-host", "nameserver": []string{"223.5.5.5", "119.29.29.29"}}
+		d = dnsOf(defaults())
+	} else if d["enable"] != false && absent(d["nameserver"]) {
+		base := dnsOf(defaults())
+		for _, k := range []string{"nameserver", "default-nameserver", "proxy-server-nameserver"} {
+			if absent(d[k]) {
+				d[k] = base[k]
+			}
+		}
 	}
 	d["listen"] = "127.0.0.1:1053"
 	if !o.Override {

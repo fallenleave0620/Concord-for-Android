@@ -153,6 +153,10 @@ func aggregate(db DB) string {
 		var tree yaml.Node
 		need(yaml.Unmarshal([]byte(raw), &tree) == nil, "DNS 解析失败")
 		dn := field(tree.Content[0], "dns")
+		// Secondary defaults must not override a private primary DNS policy.
+		if id != db.Active && originalDNS(p) == nil {
+			dn = nil
+		}
 		for _, key := range []string{"nameserver-policy", "proxy-server-nameserver-policy"} {
 			pol := &policiesNormal
 			if key == "proxy-server-nameserver-policy" {
@@ -180,7 +184,7 @@ func aggregate(db DB) string {
 			servers = d["nameserver"]
 		}
 		names := map[string]string{}
-		nodes := arr(m["proxies"])
+		nodes := cleanNodes(m["proxies"])
 		for _, v := range nodes {
 			n := obj(v)
 			name := str(n["name"])
@@ -205,6 +209,10 @@ func aggregate(db DB) string {
 		}
 		for j, k := range keys(obj(m["proxy-providers"])) {
 			pr := obj(obj(m["proxy-providers"])[k])
+			filterProvider(pr)
+			if pr["type"] == "inline" && len(arr(pr["payload"])) == 0 {
+				continue
+			}
 			for _, node := range arr(pr["payload"]) {
 				policiesProxy.node(obj(node), servers)
 			}
@@ -223,9 +231,15 @@ func aggregate(db DB) string {
 		if absent(dns["proxy-server-nameserver"]) {
 			dns["proxy-server-nameserver"] = dns["nameserver"]
 			if absent(dns["proxy-server-nameserver"]) {
-				dns["proxy-server-nameserver"] = []string{"system://"}
+				dns["proxy-server-nameserver"] = dnsOf(defaults())["proxy-server-nameserver"]
 			}
 		}
+	}
+	base := defaults()
+	for k, v := range obj(base["rule-providers"]) {
+		_, exists := rulesets[k]
+		need(!exists, "机场规则集名称与模块保留名称冲突: "+k)
+		rulesets[k] = v
 	}
 	var choices []string
 	var groups []any
@@ -257,7 +271,7 @@ func aggregate(db DB) string {
 		})
 	}
 	selector := object{"name": "Proxy", "type": "select", "proxies": append(choices, "DIRECT")}
-	out := object{"mode": "rule", "ipv6": true, "profile": object{"store-selected": true}, "dns": dns, "proxies": proxies, "proxy-groups": append([]any{selector}, groups...), "rules": []string{"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve", "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve", "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve", "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve", "IP-CIDR6,fc00::/7,DIRECT,no-resolve", "MATCH,Proxy"}}
+	out := object{"mode": "rule", "ipv6": true, "profile": object{"store-selected": true}, "dns": dns, "proxies": proxies, "proxy-groups": append([]any{selector}, groups...), "rules": base["rules"]}
 	if len(proxies) == 0 {
 		delete(out, "proxies")
 	}
