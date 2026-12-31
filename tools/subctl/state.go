@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,13 +18,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+type appSettings struct {
+	Policy   string
+	Packages []string
+}
+
 type rootState struct {
-	Schema       int
-	Mode, Secret string
-	Apps         struct {
-		Policy   string
-		Packages []string
-	}
+	Schema        int
+	Mode, Secret  string
+	Apps          appSettings
 	CN            struct{ Flags, Slot string }
 	Profile       string
 	Subscriptions DB
@@ -98,7 +99,7 @@ func (s rootState) valid() bool {
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(p.URL, "\"\\\r\n\t ") {
 			return false
 		}
-		if len(p.Raw) > limit || !stateProfile(p.Raw) {
+		if !validAgent(p.UserAgent) || len(p.Exclude) > 1024 || len(p.Raw) > limit || !stateProfile(p.Raw) {
 			return false
 		}
 	}
@@ -113,6 +114,9 @@ func stateTree(n *yaml.Node, section string) bool {
 		seen := map[string]bool{}
 		for i := 0; i < len(n.Content); i += 2 {
 			k := n.Content[i]
+			if section == "bypass" && n.Content[i+1].ShortTag() != "!!bool" {
+				return false
+			}
 			if section == "cn" && k.Value == "flags" && n.Content[i+1].ShortTag() != "!!str" {
 				return false
 			}
@@ -143,12 +147,8 @@ func stateTree(n *yaml.Node, section string) bool {
 	return true
 }
 
-func readState(path string) (rootState, error) {
+func legacyState(b []byte) (rootState, error) {
 	var s rootState
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return s, err
-	}
 	var doc yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
@@ -161,7 +161,7 @@ func readState(path string) (rootState, error) {
 // Only migration may fill missing files. A partial runtime snapshot must
 // never reset settings (especially the secret) during state-save.
 func projectedState(dir string, migrate bool) (rootState, error) {
-	s := rootState{Schema: 1, Mode: "tun", Profile: "{}\n", Subscriptions: DB{Items: map[string]Profile{}}}
+	s := rootState{Schema: 1, Mode: "tun", Profile: defaultsYAML, Subscriptions: DB{Items: map[string]Profile{}}}
 	s.Apps.Policy = "all"
 	s.Apps.Packages = []string{}
 	s.CN.Flags, s.CN.Slot = "00", "builtin"
@@ -201,9 +201,7 @@ func projectedState(dir string, migrate bool) (rootState, error) {
 			s.Profile = string(b)
 		case "subs.json":
 			var db DB
-			dec := json.NewDecoder(bytes.NewReader(b))
-			dec.DisallowUnknownFields()
-			if dec.Decode(&db) != nil || dec.Decode(new(any)) != io.EOF {
+			if decodeDB(b, &db) != nil {
 				return s, badState
 			}
 			s.Subscriptions = db
@@ -234,12 +232,6 @@ func atomicStateFile(path string, data []byte) error {
 }
 
 func (s rootState) export(dir string) error {
-	// Upgrade only byte-identical shipped profiles, never edited YAML.
-	switch fmt.Sprintf("%x", sha256.Sum256([]byte(s.Profile))) {
-	case "d1b7ac7d51ad3394b7e7986bcd7de42deeb1af42500b496225154e58e9e6ec55",
-		"5170fef70b478b8996d440525fb97b8e09c13af060e0662a3dab2a98ec8dbb00":
-		s.Profile = defaultsYAML
-	}
 	b, err := json.Marshal(s.Subscriptions)
 	if err != nil {
 		return err
@@ -268,23 +260,18 @@ func runState(args []string) error {
 		return badState
 	}
 	root := args[1]
-	path := filepath.Join(root, "config.yaml")
-	info, err := os.Lstat(path)
-	if op == "state-init" && os.IsNotExist(err) {
-		return importState(path, root, true)
+	if op == "state-install" || op == "state-boot" {
+		return prepareInstall(root, op == "state-boot")
 	}
-	if err != nil || !info.Mode().IsRegular() {
-		return badState
+	if op == "state-init" {
+		return initState(root)
 	}
-	s, err := readState(path)
+	current, err := readState(root)
 	if err != nil {
 		return err
 	}
-	switch op {
-	case "state-init":
-		return nil
-	case "state-key":
-		_, err = fmt.Println(s.Secret)
+	if op == "state-key" {
+		_, err = fmt.Println(current.Secret)
 		return err
 	}
 	run := args[2]
@@ -301,28 +288,15 @@ func runState(args []string) error {
 	if err != nil || !b.IsDir() || os.SameFile(a, b) {
 		return badState
 	}
+	// The projection includes a subs.json and must never target its source.
+	subs, err := os.Stat(filepath.Join(root, "subscriptions"))
+	if err != nil || os.SameFile(subs, b) {
+		return badState
+	}
 	if op == "state-export" {
-		return s.export(run)
+		return current.snapshot(run)
 	}
-	return importState(path, run, false)
-}
-
-func importState(path, dir string, migrate bool) error {
-	s, err := projectedState(dir, migrate)
-	if err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(s)
-	if err != nil {
-		return err
-	}
-	const guide = `# Concord Root · 修改前备份，保存后重启服务。含密钥和订阅，请勿分享。
-# 接管模式 mode：tun / tproxy / redir / mixed（不是 profile 内的 mode）
-# 名单 apps.policy：all 全部 / deny 黑名单 / allow 白名单；packages 填包名，白名单不能为空。
-# 国内绕过 cn.flags： TProxy 提前绕过，按 IPv4、IPv6 顺序填写，例如 "10" 仅绕过 IPv4。
-# 本地配置 profile： 无订阅时使用的 Clash 配置，保留缩进。订阅请在 WebUI 管理。
-`
-	return atomicStateFile(path, append([]byte(guide), data...))
+	return current.save(root, run)
 }
 
 func stateCommand(args []string) bool {
@@ -330,7 +304,10 @@ func stateCommand(args []string) bool {
 		return false
 	}
 	switch args[0] {
-	case "state-init", "state-export", "state-save", "state-key":
+	case "backup", "backups", "restore":
+		need(runBackup(args, os.Stdout) == nil, "备份或恢复失败，请检查配置和备份目录")
+		return true
+	case "state-install", "state-boot", "state-init", "state-export", "state-save", "state-key":
 		// Parser diagnostics may contain subscription URLs or secrets.
 		need(runState(args) == nil, "配置无效或读写失败")
 		return true

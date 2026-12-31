@@ -8,7 +8,7 @@ import (
 )
 
 func TestDefaultRouting(t *testing.T) {
-	b, e := os.ReadFile("../module/config.yaml")
+	b, e := os.ReadFile("../../concord/defaults/config.yaml")
 	if e != nil || string(b) != defaultsYAML {
 		t.Fatal("template drift", e)
 	}

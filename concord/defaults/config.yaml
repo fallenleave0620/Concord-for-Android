@@ -1,9 +1,17 @@
-# Concord Root · 只编辑此配置；端口、控制器和 tun 由模块生成。
+# Concord Root · 本地分流（仅在没有订阅时使用）
+# 有订阅时，请在 WebUI 管理订阅和 DNS 覆写。手改此文件后需重启服务。
+# 接管模式和应用名单在 settings.yaml；端口、控制器、密钥和 tun 由模块生成，请勿在此添加。
+# 使用空格缩进。配置可能包含节点密码，请勿公开分享。
+
+# rule 按下方 rules 分流，与 settings.yaml 中的接管模式不同。
 mode: rule
 log-level: warning
 ipv6: true
 profile:
   store-selected: true
+
+# DNS：默认用国内 DNS 解析节点和直连域名，其他查询经 Proxy 组发送。
+# 若重命名 Proxy，请同步修改下方的 #Proxy 和 rules 中的组名。
 dns:
   enable: true
   listen: 127.0.0.1:1053
@@ -17,12 +25,17 @@ dns:
     '+.cn': [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
     'geosite:cn': [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
 
-# 通过 WebUI 添加订阅。手动维护时请同步修改 Proxy 成员。
+# 节点与策略组：初始只有 DIRECT（直连），不会自动获得代理节点。
+# 手动添加节点时，将 proxies: [] 改为节点列表，并把节点名加入下方 Proxy 组。
 proxies: []
 proxy-groups:
   - name: Proxy
     type: select
     proxies: [DIRECT]
+
+# 分流规则从上往下匹配，命中即停止。自定义规则放在需要优先匹配的位置。
+# 默认局域网和国内流量直连，其余交给 Proxy；最后一条 MATCH 用于兜底。
+# TProxy 只对完全未改动的出厂模板自动替换国内 IP 规则，修改注释也会停用此替换。
 rules:
   - DOMAIN,localhost,DIRECT
   - DOMAIN-SUFFIX,local,DIRECT

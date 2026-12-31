@@ -26,11 +26,11 @@ func dnsOf(m object) object {
 	need(ok, "DNS 格式无效")
 	return dns
 }
-func fake(p Profile) bool {
+func fakeMode(p Profile, dns object) bool {
 	if p.Override && p.Mode != "" {
 		return p.Mode == "fake-ip"
 	}
-	return originalDNS(p)["enhanced-mode"] == "fake-ip"
+	return dns["enhanced-mode"] == "fake-ip"
 }
 func split(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == 10 || r == 13 || r == 32 || r == 44 || r == 9 })

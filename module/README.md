@@ -1,39 +1,66 @@
-# Concord Root v0.9.0 · Android arm64 测试版
+# Concord Root v1.0.0 · Android arm64 测试版
 
-## 手改只看这里
+## 三步上手
 
-**只改 `/data/adb/concord-root/config.yaml`**。先备份，保持权限 0600；不要同时在 WebUI 保存。修改后用 WebUI 重启服务。
+1. 安装后重启，在 KernelSU 打开 Concord。请先停用其他透明代理或 VPN。
+2. 在「订阅」填写名称与可信 HTTPS 链接，保存后会校验并合并。没有订阅时用本地配置，默认模板无代理节点。
+3. 在「概览」启动，打开代理面板选择节点。运行中修改订阅可能短暂重启。核心在线不代表节点或外网可达。
 
-| 想改什么 | 在配置中找 |
+## 日常操作
+
+- **暂停代理**：仅暂停普通应用的新流量接管，不退出核心，不关本地端口。已建立连接、应用手动代理和 DNS 缓存不会强制重置。暂停期间先恢复或停止再修改设置；Mixed 不提供此功能。
+- **应用**：默认用户应用，按需加载名称和图标。全选、反选、取消选中只作用于当前筛选，清空全部覆盖所有筛选。共享 UID 联动，低 UID 不可选。已卸载分类也可能包含系统暂时无法识别的包。
+- **订阅**：高级设置支持 User-Agent、额外排除关键词（逗号分隔，按文字匹配）和 DNS 覆写。仅从本次下载最终响应头读取套餐用量和到期日；未提供则不显示。静态计数不包括尚需远程加载的节点。
+- **更多 → 维护工具**：检查配置在独立目录预检，不替换运行配置。诊断按需检查进程、监听、规则、文件和常见冲突，不测外网。日志只显示最近可识别事件（最多 20 条），支持筛选和复制，不回显原始日志。
+- **更多 → 备份与恢复**：手动备份保存在 `backups/`，包含两份 YAML、订阅、CN 槽位，不含自定义数据库、缓存和日志。恢复须先停服，当前配置必须能通过结构校验，恢复前自动备份；原 CN 槽已轮换时回退内置。恢复后检查配置再启动。不要将备份分享给他人。
+
+## 手动修改配置
+
+进入 `/data/adb/concord-root/`。先备份，编辑后保持文件权限 0600，使用 WebUI 重启服务。不要同时在 WebUI 保存。
+
+| 我要修改 | 文件和字段 |
 | --- | --- |
-| 接管模式 | 顶层 `mode`：`tun`、`tproxy`、`redir` 或 `mixed` |
-| 分应用 | `apps.policy`：`all` 全部、`deny` 黑名单、`allow` 白名单。`apps.packages` 填包名列表，例如 `[com.tencent.mm]` |
-| TProxy 国内网段提前绕过 | `cn.flags`：`"00"` 关闭、`"10"` 仅 IPv4、`"01"` 仅 IPv6、`"11"` 双栈 |
-| 本地 DNS、节点和规则 | 没有订阅时修改 `profile: |` 下的 Clash 配置，保留缩进。有订阅时使用聚合配置，请在 WebUI 管理订阅和 DNS |
+| 接管模式 | `settings.yaml` → `mode`：`tun`、`tproxy`、`redir` 或 `mixed` |
+| 黑白名单 | `settings.yaml` → `apps.policy`：`all` 全部、`deny` 黑名单、`allow` 白名单；`apps.packages` 填包名，白名单不能为空 |
+| TProxy 国内网段提前绕过 | `settings.yaml` → `bypass.ipv4` 和 `bypass.ipv6`，布尔值，默认都为 `false` |
+| 面板密钥 | `settings.yaml` → `controller.secret`，保留自动生成的 48 位小写十六进制值 |
+| 本地节点、DNS、代理组、分流 | `config.yaml`，直接写 Clash YAML，不需要外层 `profile` 包装或额外缩进 |
+| 机场订阅和独立 DNS | WebUI 的订阅页。有订阅时使用聚合配置；删除全部订阅后恢复本地配置 |
 
-`/data/adb/modules/concord_root/` 是程序目录，升级时会替换。`ctl.sh` 是控制入口，`webroot/` 是管理页，`internal/` 收纳程序、规则、面板和模板。不要修改模板或运行快照。
+例如只让微信绕过代理，修改 `settings.yaml` 中已有的 `apps` 段，其他字段保持不变：
 
-## 升级
+```yaml
+apps:
+  policy: deny
+  packages:
+    - com.tencent.mm
+```
 
-从旧的平铺模块目录（含 v0.8.0）首次升级需重启手机一次，已有统一配置无需搬迁。同布局版本仍支持热升级。
+`config.yaml` 中的 `mode: rule` 是核心规则模式，不是模块接管模式。不要重复添加由模块生成的端口、面板、密钥、监听器和 TUN 字段。生成的运行配置不会写回本地 Clash 配置。
 
-从 v0.7.1 或更早升级需要重启一次。原因是持久化目录、缓存路径和守护进程工作目录变更。旧版运行期间不搬动文件。之后同目录格式版本继续支持热升级，核心会短暂停启，连接可能中断。失败按安装日志处理。
+## 升级与恢复
 
-## 目录
+**从 v0.x 升级必须重启一次，旧配置不再自动导入。** 首次重启会把旧配置、订阅、名单、规则和缓存隔离到 `/data/adb/concord-root/backups/reset-*/previous/`，保留已有备份与独立日志。新配置默认 TUN，重新生成面板密钥，请重新添加订阅。安装前请另行备份；旧存档含敏感信息，不要分享或整目录回填。仅跨配置代次重置，同代小更新保留设置。重置失败请查看 `logs/boot.log`，保留存档，修复后重启重试。
+
+同布局版本仍可尝试热升级。程序目录 `/data/adb/modules/concord_root/` 由管理器更新；不要把手改配置存放在这里。
 
 ```text
 /data/adb/concord-root/
-├── config.yaml       # 唯一持久化设置，权限 0600
-├── runtime/          # 启动快照、PID、锁、日志、生成的运行 YAML
-├── cache/            # 核心缓存、官方面板、规则提供者
-└── backups/legacy/   # 一次性迁移保留的旧文件
+├── settings.yaml    # 模块设置
+├── config.yaml      # 本地 Clash 配置
+├── subscriptions/   # 订阅与覆写，交给 WebUI 管理
+├── rules/           # 可选的自定义 Geo 数据
+├── logs/            # 启动、核心、预检和升级日志
+├── runtime/         # 自动快照、运行配置、PID、锁和路由状态
+├── cache/           # 核心缓存、官方面板和规则提供者
+└── backups/         # 隔离存档与手动备份
 ```
 
-config.yaml 包含 schema、mode、secret、apps、cn、subscriptions 和 profile。profile 是保留注释和策略顺序的原始 Clash YAML 文本，subscriptions 保存原始订阅及各自覆写。不要把含链接、密钥的文件分享出去。修改前备份，修改后通过 WebUI 重启服务以读取。没有配置监视进程。
+不要修改运行快照。设置、订阅、运行配置及备份可能包含敏感信息，不要公开分享。
 
-首次开机迁移旧 mode、secret、apps、cn.state、subs.json 和 profile.yaml，原件搬到 backups/legacy。缓存仍可复用。迁移不访问真实订阅、不改变 SELinux。非法模式、未知字段、重复 YAML 键、非法密钥或名单会拒绝加载，不会当 shell 执行。
+## 自定义规则库
 
-runtime 内的 mode、secret、subs.json、profile.yaml 是兼容脚本的自动快照，不是配置来源。用户保存设置时通过校验原子写回 config.yaml。手动修改 config.yaml 后需启动/重启才应用；不要同时手工编辑和在 WebUI 保存。
+在 `rules/` 中放置可信的 `GeoSite.dat` 或 `geoip.metadb`，文件名区分大小写。重启服务后按文件覆盖；没有提供的文件仍使用内置版本。TProxy 只使用 GeoSite 和 CN 双栈网段，不读取 GeoIP。不要放置空文件、目录或软链接。移走自定义文件并重启即可恢复内置规则。
 
 ## 接管方式
 
@@ -61,7 +88,12 @@ Proxy 为 select，包含各地区 Smart 与 DIRECT。纯动态 Provider 额外�
 su
 C=/data/adb/modules/concord_root/ctl.sh
 sh $C status
+sh $C metrics
+sh $C diagnose
+sh $C log boot
 sh $C start
+sh $C pause
+sh $C resume
 sh $C stop
 sh $C restart
 sh $C check
@@ -72,9 +104,9 @@ sh $C mode mixed
 sh $C key
 ```
 
-runtime/boot.log 为启动日志，runtime/core.log 为核心日志，runtime/check.log 为配置预检，runtime/upgrade.log 为升级日志。停用模块并重启可恢复不接管网络。卸载保留配置与日志。
+logs/boot.log 为启动日志，logs/core.log 为核心日志，logs/check.log 为配置预检，logs/upgrade.log 为升级日志。停用模块并重启可恢复不接管网络。卸载保留配置与日志。
 
-构建应用名称助手需设置 ANDROID_HOME 或 ANDROID_SDK_ROOT，安装 JDK、Android SDK Platform 37.2 和 Build Tools 37.0.0。打包时从 MetaCubeX/meta-rules-dat 获取 GeoSite 和 GeoIP。
+构建应用名称助手需设置 ANDROID_HOME 或 ANDROID_SDK_ROOT，安装 JDK、Android SDK Platform 和 Build Tools。打包时从 MetaCubeX/meta-rules-dat 获取 GeoSite 和 GeoIP。
 
 KernelSU updateJson 指向 magisk-module/update.json，管理器通过 versionCode 检查。面板每次打包取 Zephyruso/zashboard 最新正式 Release，完整 dist.zip 并验证 SHA-256，不用本地构建。
 

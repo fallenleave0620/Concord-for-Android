@@ -14,18 +14,19 @@ jobs:
           persist-credentials: false
       - name: Test module
         run: |
-          cd subscriptions
+          cd tools/subctl
           go test -count=1 ./...
           go vet ./...
-          cd ..
-          node --check module/webroot/control.js
-          for t in test*.sh; do sh "$t"; done
+          cd ../..
+          node --check webui/control.js
+          for f in module/*.sh concord/scripts/*.sh; do sh -n "$f"; done
+          for t in tests/*.sh; do sh "$t"; done
       - name: Verify and reuse released Root TUN core
-        run: python3 release_core.py
+        run: python3 tools/release_core.py
       - name: Package and verify ZIP
         run: |
           mkdir output
-          python3 pack.py concord-android-arm64 output
+          python3 build.py concord-android-arm64 output
           cd output
           unzip -tq *.zip
           sha256sum *.zip > SHA256SUMS

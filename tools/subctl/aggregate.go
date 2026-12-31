@@ -188,7 +188,8 @@ func aggregateMode(db DB, mode string) string {
 			servers = d["nameserver"]
 		}
 		names := map[string]string{}
-		nodes := cleanNodes(m["proxies"])
+		exclude := exclusions(p.Exclude)
+		nodes := exclude.nodes(m["proxies"])
 		for _, v := range nodes {
 			n := obj(v)
 			name := str(n["name"])
@@ -213,7 +214,7 @@ func aggregateMode(db DB, mode string) string {
 		}
 		for j, k := range keys(obj(m["proxy-providers"])) {
 			pr := obj(obj(m["proxy-providers"])[k])
-			filterProvider(pr)
+			exclude.provider(pr)
 			if pr["type"] == "inline" && len(arr(pr["payload"])) == 0 {
 				continue
 			}

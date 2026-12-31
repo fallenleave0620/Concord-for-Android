@@ -5,26 +5,31 @@ base=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/internal/bin"
-(cd subscriptions && go build -o "$tmp/internal/bin/subctl" .)
+(cd tools/subctl && go build -o "$tmp/internal/bin/subctl" .)
 cd "$tmp"
 H=$tmp/cache; mkdir internal/rules "$H"
 echo geo >internal/rules/GeoSite.dat; echo ip >internal/rules/geoip.metadb
 echo invalid >cn.state
 printf "%048d\n" 0 >secret
-cp "$base/module/config.yaml" profile.yaml
+cp "$base/concord/defaults/config.yaml" profile.yaml
 M=$PWD; D=$PWD; B=true; PREF=8843; TABLE=20883; T=ccord0; CHAIN=CCORD_REDIRECT
-sed -n '/^valid()/,/^start() {/p' "$base/module/ctl.sh" | sed '$d' >funcs
-. ./funcs
+ROOT=$PWD; R=$PWD; LOG=$ROOT/logs; L=$LOG; mkdir -p "$LOG" "$ROOT/rules"
+for file in "$base"/concord/scripts/*.sh; do . "$file"; done
 fail() { exit 1; }
 ip() { echo "ip $*" >>trace; }
 tm() { echo "$tf $*" >>trace; [ "$tf:$*" != "${reject:-}" ]; }
 ipt() { echo "nat $*" >>trace; }
+echo custom >rules/GeoSite.dat; echo custom >rules/geoip.metadb
+stage_rules tun; cmp rules/GeoSite.dat "$H/GeoSite.dat"; cmp rules/geoip.metadb "$H/geoip.metadb"
+: >rules/GeoSite.dat
+if stage_rules tun 2>/dev/null; then exit 9; fi
+rm rules/GeoSite.dat rules/geoip.metadb
 for mode in tun mixed redir tproxy; do
   if [ "$mode" = tproxy ]; then
     rm cn.state internal/rules/geoip.metadb
     echo v4 >internal/rules/ipv4-cn-ip; echo v6 >internal/rules/ipv6-cn-ip
   fi
-  stage_rules "$mode"
+  stage_rules "$mode"; cmp internal/rules/GeoSite.dat "$H/GeoSite.dat"
   render "$mode"
   grep -q GEOSITE,cn,DIRECT candidate.yaml
   grep -q GEOSITE,geolocation-!cn,Proxy candidate.yaml
@@ -120,3 +125,43 @@ alive() { return 0; }; finish() { :; }; start() { grep -q "10 a" cn.state; }
 if (cn_change cn-set 11); then exit 10; fi
 [ "$(cat cn.state)" = "10 a" ]
 echo "PASS: dual-stack CN buckets, single family, update validation and rollback"
+
+(
+  alive() { return 0; }; ready() { return 0; }
+  echo all >apps; echo "00 builtin" >cn.state
+  for mode in tun redir tproxy; do
+    echo "$mode" >running; setup_net; : >trace
+    toggle_proxy pause; test -f paused
+    toggle_proxy pause
+    toggle_proxy resume; test ! -e paused
+    toggle_proxy resume
+    case "$mode" in
+      tun)
+        test "$(wc -l <trace)" = 4
+        for f in 4 6; do
+          grep -q "ip -$f rule del pref 8843 uidrange 10000-99999" trace
+          grep -q "ip -$f rule add pref 8843 uidrange 10000-99999" trace
+        done;;
+      redir)
+        test "$(wc -l <trace)" = 2
+        grep -q "nat -D OUTPUT" trace; grep -q "nat -I OUTPUT" trace;;
+      tproxy)
+        test "$(wc -l <trace)" = 4
+        for op in -D -I; do
+          : >trace
+          reject="6:$op OUTPUT -m owner --uid-owner 10000-99999 -j CCORD_OUT"
+          if [ "$op" = -D ]; then
+            if (toggle_proxy pause); then exit 11; fi
+            test ! -e paused; grep -q "^4 -I OUTPUT" trace
+            unset reject; toggle_proxy pause
+          else
+            if (toggle_proxy resume); then exit 12; fi
+            test -f paused; grep -q "^4 -D OUTPUT" trace
+            unset reject; toggle_proxy resume
+          fi
+        done;;
+    esac
+    cleanup
+  done
+)
+echo "PASS: pause/resume app hooks only, repeated calls and dual-stack rollback"

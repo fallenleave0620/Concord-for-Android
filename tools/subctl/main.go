@@ -15,11 +15,13 @@ import (
 
 type Options struct {
 	Name, URL, Mode, Servers, Defaults, Fallback, Direct, Respect, Range string
+	UserAgent, Exclude                                                   string `json:",omitempty" yaml:",omitempty"`
 	Override, DropPolicy, DropProxy, DropFilter, DropFallback            bool
 }
 type Profile struct {
 	Options
 	Raw, Updated string
+	Usage        *usage `json:",omitempty" yaml:",omitempty"`
 }
 type DB struct {
 	Active string
@@ -44,19 +46,24 @@ func load(path string) DB {
 	need(e == nil && json.Unmarshal(b, &db) == nil && db.Items != nil, "订阅库读取失败")
 	return db
 }
-func fetch(link string) string {
+func fetch(link, agent string) (string, *usage) {
+	if agent == "" {
+		agent = "clash.meta"
+	}
+	need(validAgent(agent), "User-Agent 须为至多 256 字节的可打印 ASCII 字符")
 	u, e := url.Parse(link)
 	need(e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(link, "\"\\\r\n\t "), "请填写有效 HTTPS 订阅地址")
 	// Keep bearer URLs out of curl argv and diagnostics. Never run downloaded content.
-	c := exec.Command("curl", "-q", "-fsSL", "--globoff", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "3", "--max-time", "25", "--max-filesize", "4194304", "-A", "clash.meta", "-K", "-")
+	c := exec.Command("curl", "-q", "-fsSL", "--globoff", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "3", "--max-time", "25", "--max-filesize", "4194304", "-D", "-", "-A", agent, "-K", "-")
 	c.Stdin = strings.NewReader(`url = "` + link + "\"\n")
 	r, e := c.StdoutPipe()
 	need(e == nil && c.Start() == nil, "需要支持 HTTPS 的 curl")
-	b, e := io.ReadAll(io.LimitReader(r, limit+1))
+	b, e := io.ReadAll(io.LimitReader(r, limit+headerLimit+1))
 	r.Close()
 	err := c.Wait()
+	b, usage := response(b)
 	need(e == nil && err == nil && len(b) > 0 && len(b) <= limit && utf8.Valid(b), "订阅下载失败，请检查地址、网络、证书及大小（4 MiB）")
-	return string(b)
+	return string(b), usage
 }
 func main() {
 	if stateCommand(os.Args[1:]) {
@@ -84,14 +91,11 @@ func main() {
 		return
 	}
 	if op == "list" {
-		items := map[string]any{}
+		items := map[string]object{}
 		for id, p := range db.Items {
-			o := p.Options
-			u, _ := url.Parse(o.URL)
-			o.URL = ""
-			items[id] = map[string]any{"settings": o, "host": u.Hostname(), "updated": p.Updated, "fake": fake(p), "fallback": originalDNS(p) == nil}
+			items[id] = listItem(p)
 		}
-		output(map[string]any{"fake": db.Active != "" && fake(db.Items[db.Active]), "active": db.Active, "items": items})
+		output(map[string]any{"fake": db.Active != "" && items[db.Active]["fake"] == true, "active": db.Active, "items": items})
 		return
 	}
 	need(len(os.Args) == 3, "缺少参数")
@@ -124,7 +128,10 @@ func main() {
 			if o.URL == "" {
 				o.URL = p.URL
 			}
-			if o.URL != p.URL {
+			need(validAgent(o.UserAgent), "User-Agent 须为至多 256 字节的可打印 ASCII 字符")
+			o.UserAgent = strings.TrimSpace(o.UserAgent)
+			exclusions(o.Exclude)
+			if o.URL != p.URL || o.UserAgent != p.UserAgent {
 				p.Raw = ""
 			}
 			p.Options = o
@@ -136,7 +143,7 @@ func main() {
 			need(exists, "请先保存订阅")
 		}
 		if p.Raw == "" || op == "update" {
-			p.Raw = fetch(p.URL)
+			p.Raw, p.Usage = fetch(p.URL, p.UserAgent)
 			p.Updated = time.Now().UTC().Format(time.RFC3339)
 		}
 		db.Items[id] = p

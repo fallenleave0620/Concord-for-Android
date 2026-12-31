@@ -1,0 +1,479 @@
+const ctl = "sh /data/adb/modules/concord_root/ctl.sh "
+const actions = ["pause","resume","start","stop","restart","status","panel","mode tun","mode tproxy","mode redir","mode mixed"]
+function run(cmd) {
+  return new Promise((resolve,reject)=>{
+    const id="concord_"+ (++serial)
+    const timer=setTimeout(()=>{delete window[id];reject(Error("操作超时，请刷新状态"))},120000)
+    window[id]=(code,out,err)=>{clearTimeout(timer);delete window[id];if(+code)reject(Error(err||out||"操作失败"));else resolve(out.trim())}
+    ksu.exec(cmd,"{}",id)
+  })
+}
+
+let serial=0,mode="",online=false,kind="all",only=false,busy=false,saved="",groups=[],chosen=new Set()
+const $=id=>document.getElementById(id)
+let paused=false, libraryReady=false
+const labelMode={tun:"TUN",tproxy:"TProxy",redir:"Redir",mixed:"Mixed"}
+const hints={tun:"推荐 · 双栈 TCP / UDP，使用虚拟网卡",tproxy:"双栈 TCP / UDP，可提前绕过国内 IP，需要内核支持",redir:"仅代理 IPv4 TCP，不接管 UDP 和 IPv6",mixed:"不自动接管，在应用中手动设置 HTTP / SOCKS5 127.0.0.1:7890"}
+function duration(sec){
+  if(!Number.isFinite(sec)||sec<0)return "—"
+  return sec<60?"不足 1 分钟":(sec>=3600?Math.floor(sec/3600)+" 小时 ":"")+Math.floor(sec%3600/60)+" 分钟"
+}
+function bytes(size){
+  const power=Math.min(4,Math.floor(Math.log(Math.max(1,size))/Math.log(1024)))
+  return +(size/1024**power).toFixed(2)+" "+["B","KiB","MiB","GiB","TiB"][power]
+}
+function usageInfo(add,usage){
+  if(!usage)return
+  const {used,total,expire}=usage
+  if(Number.isFinite(used)&&used>=0){
+    add("p","已用 "+bytes(used)+(total>0?" / "+bytes(total):""))
+    if(total>0){
+      const bar=add("progress","");bar.max=total;bar.value=Math.min(used,total);bar.setAttribute("aria-label","套餐用量")
+    }
+  }
+  if(expire>0){
+    const date=new Date(expire*1000)
+    if(Number.isFinite(+date))add("p",(date<Date.now()?"已到期 · ":"到期时间 · ")+date.toLocaleDateString())
+  }
+}
+function summary(items){
+  const primary=library.items[library.active], count=items.reduce((n,i)=>n+(i.count||0),0)
+  const latest=Math.max(0,...items.map(i=>Date.parse(i.updated)||0))
+  $("summary").textContent=items.length?`已合并 ${items.length} 份订阅`+(count?` · ${count} 个静态节点`:""):"本地配置"
+  $("recent").textContent=latest?"最近更新 · "+new Date(latest).toLocaleString():"无订阅时使用 config.yaml"
+  $("dnsText").textContent=primary?(primary.settings.Override?"已覆写":primary.fallback?"模块默认":"遵循订阅"):"本地配置"
+  $("welcome").hidden=!!items.length
+  $("syncAll").hidden=!items.length
+}
+const validPkg=p=>/^[a-zA-Z0-9_.]+$/.test(p)
+function value(){return [kind,...[...chosen].sort()].join(" ")}
+let library={active:"",items:{}},editing=null
+const dropKeys=["DropPolicy","DropProxy","DropFilter","DropFallback"]
+const dnsKeys=["Mode","Respect","Servers","Defaults","Fallback","Direct","Range"]
+const enc=o=>btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),n=>String.fromCharCode(n)).join(""))
+function warnDNS(){
+ const fake=library.fake
+ $("warnDNS").hidden=!(mode==="tproxy"&&fake&&cnSaved&&cnSaved!=="00")
+}
+function cards(){
+ const box=$("cards");box.replaceChildren()
+ const entries=Object.entries(library.items)
+ summary(Object.values(library.items))
+ $("subCount").textContent=entries.length?`已合并 ${entries.length} 份订阅` : "当前使用本地配置"
+ $("groupInfo").hidden=$("openGroups").hidden=!entries.length
+ $("updateAll").hidden=!entries.length
+ for(const [ID,item] of entries){
+  const card=document.createElement("section"), primary=ID===library.active
+  box.append(card)
+  if(primary)card.className="active"
+  const add=(tag,str)=>{const el=document.createElement(tag);el.textContent=str;card.append(el);return el}
+  add("h2",item.settings.Name)
+  add("small",(primary?"DNS 主来源 · ":"")+(item.settings.Override?"已开启 DNS 覆写":item.fallback?"无 DNS · 模块默认":"遵循订阅 DNS"))
+  add("p",item.host+" · "+new Date(item.updated).toLocaleString())
+  if(item.count>0)add("p",item.count+" 个静态节点")
+  usageInfo(add,item.usage)
+  const row=add("div","");row.className="row"
+  const button=(text,fn)=>{const el=document.createElement("button");el.textContent=text;el.onclick=fn;row.append(el)}
+  button("编辑",()=>editSub(ID))
+  button("更新",()=>subOp("update",{ID}))
+  button("删除",()=>{
+   const after=entries.length===1?"将恢复本地配置。":primary?"下一份订阅将成为 DNS 主来源。":""
+   if(confirm(`删除「${item.settings.Name}」及其覆写设置？${after}`))subOp("delete",{ID})
+  })
+  if(!primary){
+   const choose=add("button","设为 DNS 主来源")
+   choose.className="chooseDNS"
+   choose.onclick=()=>subOp("select",{ID})
+  }
+ }
+ warnDNS()
+}
+function closeSub(){editing=null;$("URL").value="";$("rawDNS").textContent="";$("formSub").hidden=true;$("library").hidden=$("cards").hidden=false}
+function readOpts(o){
+ $("Override").checked=!!o.Override;$("dnsFields").hidden=!o.Override
+ for(const k of dnsKeys)$(k).value=o[k]||""
+ for(const k of dropKeys)$(k).checked=!o[k]
+}
+function editSub(id){
+ $("advanced").open=false
+ editing=id;const entry=library.items[id], o=entry?.settings||{}
+ $("subTitle").textContent=id?"编辑订阅":"添加订阅";$("Name").value=o.Name||"";$("URL").value=""
+ for(const key of ["UserAgent","Exclude"])$(key).value=o[key]||""
+ $("remoteHost").textContent=id?entry.host+" · 地址留空则不更换":"仅 HTTPS · 最大 4 MiB"
+ $("rawDNS").hidden=true;$("seeDNS").hidden=!id;readOpts(o)
+ $("formSub").hidden=false;$("library").hidden=$("cards").hidden=true;window.scrollTo(0,0)
+}
+async function subOp(op,data){
+ if(paused){$("note").textContent="请先恢复代理或停止服务，再修改订阅。";return}
+ if(busy)return
+ if((saved&&mode!=="mixed"&&value()!==saved)||(cnSaved&&flags()!==cnSaved)){alert("请先保存应用或绕过设置");return}
+ busy=true;buttons();$("note").textContent="正在校验订阅…"
+ try{
+   if(op==="all"){
+    let count=0,failed=[]
+    for(const [ID,item] of Object.entries(library.items)){try{await run(ctl+"sub-update "+enc({ID}));count++}catch{failed.push(item.settings.Name)}}
+    $("note").textContent=`已更新 ${count} 个`+(failed.length?"，失败："+failed.join("、"):"")
+   }else{
+    await run(ctl+"sub-"+op+" "+enc(data));$("note").textContent=op==="select"?"已更新 DNS 主来源，全部节点仍可用":"已保存变更"
+   }
+   closeSub();await refresh()
+ }catch(e){$("note").textContent=e.message}finally{busy=false;buttons()}
+}
+$("openGroups").onclick=()=>act("panel")
+$("addSub").onclick=()=>editSub("")
+$("cancelSub").onclick=closeSub
+$("Override").onchange=()=>$("dnsFields").hidden=!$("Override").checked
+$("resetDNS").onclick=()=>readOpts({})
+$("updateAll").onclick=()=>subOp("all")
+$("seeDNS").onclick=async()=>{
+ const raw=$("rawDNS");if(!raw.hidden){raw.hidden=true;raw.textContent="";return}
+ const id=editing;try{const data=await run(ctl+"sub-dns "+enc({ID:id}));if(id!==editing||page!=="subs")return;raw.textContent=data==="null"?"未提供 DNS，使用模块默认":JSON.stringify(JSON.parse(data),null,2);raw.hidden=false}catch(e){$("note").textContent=e.message}
+}
+$("saveSub").onclick=()=>{
+ const o={ID:editing,Name:$("Name").value.trim(),URL:$("URL").value.trim(),Override:$("Override").checked}
+ if(!o.Name||(!o.ID&&!o.URL)){alert("请填写名称和地址");return}
+ for(const k of [...dnsKeys,"UserAgent","Exclude"])o[k]=$(k).value.trim()
+ for(const k of dropKeys)o[k]=!$(k).checked
+ subOp("save",o)
+}
+let page="home", cnSaved=""
+const tabs=[...document.querySelectorAll("[data-go]")]
+const flags=()=>Number($("cn4").checked).toString()+Number($("cn6").checked)
+function showPage(next){
+  for(const b of tabs)b.setAttribute("aria-current",next===b.dataset.go?"page":"false")
+  for(const p of document.querySelectorAll("[data-page]"))p.hidden=p.id!==next
+  $("sources").hidden=$("cn").hidden=mode!=="tproxy"
+  $("appLink").hidden=$("appEditor").hidden=!mode||mode==="mixed"
+  $("manualOnly").hidden=mode!=="mixed"
+  if(next!=="subs"){$("rawDNS").hidden=true;$("rawDNS").textContent=""}
+  if(next!=="more")$("token").textContent=""
+  page=next;window.scrollTo(0,0)
+  if(page==="apps"&&mode&&mode!=="mixed")loadLabels()
+}
+function navigate(next){
+  if(busy)return
+  if(page==="subs"&&next!==page&&editing!==null){
+    if(!confirm("放弃未保存的订阅编辑？"))return
+    closeSub()
+  }
+  showPage(next)
+}
+for(const b of tabs)b.onclick=()=>navigate(b.dataset.go)
+for(const b of document.querySelectorAll("[data-link]"))b.onclick=()=>{
+  const id=b.dataset.link
+  if(id==="logs"||id==="modes"){
+    navigate("more")
+    if(id==="logs"){$("logs").open=true;tool("log")}
+  }else navigate(id)
+}
+$("syncAll").onclick=()=>subOp("all")
+$("firstSub").onclick=()=>{navigate("subs");editSub("")}
+$("pause").onclick=()=>act(paused?"resume":"pause")
+for(const id of ["cn4","cn6"])$(id).onchange=buttons
+$("applyCN").onclick=()=>act("cn-set")
+$("updateCN").onclick=()=>act("cn-update")
+showPage(page)
+function buttons(){
+  const readyCN=mode==="tproxy"&&!!cnSaved
+  document.querySelectorAll("button,input,textarea,select").forEach(b=>b.disabled=busy||b.dataset.locked==="1")
+  $("syncAll").disabled=$("updateAll").disabled=$("addSub").disabled=$("saveSub").disabled=busy||!libraryReady
+  $("applyCN").disabled=busy||!readyCN||flags()===cnSaved
+  $("updateCN").disabled=busy||!readyCN||flags()!==cnSaved
+  $("save").disabled=busy||saved===value()||(kind==="allow"&&!groups.some(g=>+g.uid>=10000&&g.names.some(p=>chosen.has(p))))
+  $("openGroups").disabled=$("panel").disabled=busy||!online
+  $("restart").disabled=busy||!online||paused
+  $("power").disabled=busy||!mode
+  $("pause").disabled=busy||!online
+  $("key").disabled=busy||!mode
+  $("firstSub").disabled=busy||!libraryReady
+  if(paused){
+    for(const id of ["save","applyCN","updateCN","saveSub","syncAll","updateAll"])$(id).disabled=true
+    document.querySelectorAll("[data-mode]").forEach(b=>b.disabled=true)
+  }
+}
+// Fetch labels once on demand. Only package IDs from the catalog can be saved.
+
+const appLabels=new Map()
+let loadingLabels=false, labelsAttempted=false
+async function loadLabels(){
+  queueIcons()
+  if(loadingLabels||labelsAttempted)return
+  labelsAttempted=true
+  loadingLabels=true
+  try{
+    const raw=await run(ctl+"app-labels")
+    for(const line of raw.split(/\r?\n/)){
+      const [pkg,label]=line.split("\t")
+      if(validPkg(pkg)&&label)appLabels.set(pkg,label)
+    }
+  }catch{ /* Keep the catalog usable on ROMs that restrict app_process. */ }
+  finally{loadingLabels=false}
+  draw(true)
+}
+const appAliases=new Map(Object.entries({
+  "com.tencent.mm":"微信","com.tencent.mobileqq":"QQ","com.eg.android.AlipayGphone":"支付宝",
+  "com.android.chrome":"Chrome","org.mozilla.firefox":"Firefox","com.android.settings":"设置",
+  "com.android.systemui":"系统界面","com.google.android.gms":"Google Play 服务",
+  "com.android.vending":"Google Play 商店","com.google.android.youtube":"YouTube",
+  "org.telegram.messenger":"Telegram","com.taobao.taobao":"淘宝","com.jingdong.app.mall":"京东",
+  "tv.danmaku.bili":"哔哩哔哩","com.ss.android.ugc.aweme":"抖音","com.xingin.xhs":"小红书"
+}))
+// Only request icons near the viewport, after scrolling settles. One batch in flight.
+const appIcons=new Map()
+let iconTimer, fetchingIcons=false, iconsUnavailable=false
+function showIcon(slot){
+  const data=appIcons.get(slot.dataset.pkg)
+  if(!data||slot.firstElementChild)return
+  const img=document.createElement("img")
+  img.alt="";img.src="data:image/png;base64,"+data
+  slot.replaceChildren(img)
+}
+function queueIcons(){
+  clearTimeout(iconTimer)
+  if(page==="apps"&&!fetchingIcons&&!iconsUnavailable)iconTimer=setTimeout(fetchIcons,180)
+}
+async function fetchIcons(){
+  if(page!=="apps"||loadingLabels||fetchingIcons||iconsUnavailable)return
+  const list=$("list"), bounds=list.getBoundingClientRect()
+  if(!bounds.height||bounds.top>=window.innerHeight||bounds.bottom<=0)return
+  const batch=[]
+  for(const slot of list.querySelectorAll(".app-icon[data-pkg]")){
+    const pkg=slot.dataset.pkg
+    if(appIcons.has(pkg))continue
+    const rect=slot.getBoundingClientRect()
+    if(rect.bottom<bounds.top-360)continue
+    if(rect.top>bounds.bottom+360)break
+    if(validPkg(pkg)&&!batch.includes(pkg))batch.push(pkg)
+    if(batch.length===24)break
+  }
+  if(!batch.length)return
+  fetchingIcons=true
+  try{
+    const raw=await run(ctl+"app-icons "+batch.join(" "))
+    if(!raw)iconsUnavailable=true
+    for(const pkg of batch)appIcons.set(pkg,"")
+    for(const line of raw.split(/\r?\n/)){
+      const [pkg,data]=line.split("\t")
+      if(batch.includes(pkg)&&data&&data.length<=32768&&/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data))appIcons.set(pkg,data)
+    }
+    $("list").querySelectorAll(".app-icon[data-pkg]").forEach(showIcon)
+  }catch{iconsUnavailable=true} // Do not repeatedly launch a blocked helper.
+  finally{fetchingIcons=false;queueIcons()}
+}
+$("list").addEventListener("scroll",queueIcons,{passive:true})
+window.addEventListener("scroll",queueIcons,{passive:true})
+window.addEventListener("resize",queueIcons)
+let scope="user", firstSelected=true, matches=[]
+const isChosen=g=>g.names.some(n=>chosen.has(n))
+const isLocked=g=>g.uid!==""&&+g.uid<10000
+function setGroup(group,checked){
+  if(isLocked(group))return
+  for(const pkg of group.names)checked?chosen.add(pkg):chosen.delete(pkg)
+}
+$("firstSelected").onclick=()=>{
+  firstSelected=!firstSelected
+  $("firstSelected").setAttribute("aria-pressed",firstSelected)
+  draw()
+}
+for(const id of ["selectMatches","invertMatches","dropMatches"]){
+  $(id).onclick=()=>{
+    if(busy)return
+    for(const group of matches)setGroup(group,id==="selectMatches"||(id==="invertMatches"&&!isChosen(group)))
+    draw()
+  }
+}
+function draw(keepScroll=false){
+  $("help").textContent=({all:"接管全部普通应用。可预选名单，切换黑白名单后生效。",deny:"选中的应用绕过代理，其余接管。",allow:"只接管选中的应用，至少选择一个可代理应用。"})[kind]+" 共享 UID 同时生效，UID 低于 10000 的系统服务仅展示。"
+  document.querySelectorAll("[data-type]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.type===kind))
+  document.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.scope===scope))
+  const list=$("list"), q=$("query").value.trim().toLowerCase()
+  const top=keepScroll===true?list.scrollTop:0
+  const ordered=firstSelected?groups.slice().sort((a,b)=>Number(isChosen(b))-Number(isChosen(a))):groups
+  matches=[]
+  list.replaceChildren()
+  for(const group of ordered){
+    const {names,uid,types}=group, checked=isChosen(group), locked=isLocked(group)
+    if((only&&!checked)||(scope!=="all"&&!types.has(scope)))continue
+    const labels=names.map(n=>appLabels.get(n)||appAliases.get(n)||n).join(" · ")
+    const aliases=names.map(n=>appAliases.get(n)).join(" ")
+    const packages=names.join(" · ")
+    if(!(labels+" "+aliases+" "+packages+" "+uid).toLowerCase().includes(q))continue
+    matches.push(group)
+    const row=document.createElement("label"),text=document.createElement("span"),sub=document.createElement("small"),box=document.createElement("input")
+    box.type="checkbox";box.checked=checked;box.dataset.locked=locked?"1":"0"
+    text.textContent=labels
+    if(labels!==packages){const line=document.createElement("small");line.textContent=packages;text.append(line)}
+    const type=[types.has("system")?"系统":"",types.has("user")?"用户":""].filter(Boolean).join(" / ")
+    sub.textContent=uid?`${type} · UID ${uid}${names.length>1?" · 共享":""}${locked?" · 不可代理":""}`:"已卸载或未找到 · 不生效"
+    const slot=document.createElement("span")
+    slot.className="app-icon";slot.setAttribute("aria-hidden","true")
+    slot.textContent=Array.from(labels)[0].toUpperCase()
+    if(uid){slot.dataset.pkg=names[0];showIcon(slot)}
+    text.append(sub);row.append(slot,text,box);list.append(row)
+    box.onchange=()=>{setGroup(group,box.checked);draw(true)}
+  }
+  if(!matches.length)list.textContent=scope==="missing"&&!q?"名单中没有已卸载的应用":"没有匹配的应用"
+  list.scrollTop=top
+  const editable=matches.filter(g=>!isLocked(g))
+  $("selectMatches").dataset.locked=editable.some(g=>!isChosen(g))?"0":"1"
+  $("invertMatches").dataset.locked=editable.length?"0":"1"
+  $("dropMatches").dataset.locked=editable.some(isChosen)?"0":"1"
+  $("clear").dataset.locked=chosen.size?"0":"1"
+  updateCount(matches.length)
+  queueIcons()
+}
+function updateCount(n){
+  const missing=groups.filter(g=>!g.uid&&isChosen(g)).length
+  $("count").textContent=`共选 ${chosen.size} 包 · 显示 ${n} 组${missing?` · 已卸载 ${missing} 包`:""}`
+  buttons()
+}
+function load(raw){
+  const lines=raw.split(/\r?\n/);kind=lines.shift();const cut=lines.indexOf("--")
+  if(!["all","allow","deny"].includes(kind)||cut<0)throw Error("无法解析应用策略")
+  chosen=new Set(lines.splice(0,cut).filter(validPkg));lines.shift()
+  const byUid=new Map(), missing=new Set(chosen)
+  for(const s of lines){
+    const [p,uid,type="user"]=s.split(" ");if(!validPkg(p)||!/^[0-9]{1,5}$/.test(uid)||!["system","user"].includes(type))continue
+    if(!byUid.has(uid))byUid.set(uid,{names:[],uid,types:new Set()})
+    const group=byUid.get(uid);group.names.push(p);group.types.add(type);missing.delete(p)
+  }
+  groups=[...byUid.values()].sort((a,b)=>(+a.uid<10000)-(+b.uid<10000)||a.names[0].localeCompare(b.names[0]))
+  for(const p of missing)groups.push({uid:"",names:[p],types:new Set(["missing"])})
+  saved=value();draw()
+}
+let reportText=""
+function filterReport(){
+  const q=$("filter").value.trim().toLowerCase()
+  $("report").textContent=reportText.split("\n").filter(line=>line.toLowerCase().includes(q)).join("\n")||"没有符合条件的记录"
+}
+$("filter").oninput=filterReport
+$("copy").onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText($("report").textContent)
+    $("note").textContent="已复制"
+  }catch{
+    const range=document.createRange();range.selectNodeContents($("report"))
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range)
+    $("note").textContent="请长按选中内容复制"
+  }
+}
+function report(title,text){
+  reportText=text||"暂无记录";$("filter").value="";filterReport()
+  $("reportTitle").textContent=title;$("results").hidden=false
+  $("results").scrollIntoView({block:"nearest"})
+}
+const backupID=/^[0-9]{8}T[0-9]{6}-[0-9]{9}Z-[0-9]+$/
+function backupLabel(id){
+  const iso=id.replace(/^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})-.*$/,"$1-$2-$3T$4:$5:$6Z")
+  const date=new Date(iso)
+  return Number.isFinite(+date)?date.toLocaleString()+" · "+id.slice(16,19):id
+}
+async function versions(){
+  const box=$("versions");box.replaceChildren()
+  const ids=(await run(ctl+"backups")).split(/\r?\n/).filter(id=>backupID.test(id))
+  if(!ids.length)box.textContent="尚无手动备份"
+  for(const id of ids){
+    const b=document.createElement("button");b.textContent="恢复 · "+backupLabel(id)
+    b.onclick=()=>tool("restore",id);box.append(b)
+  }
+}
+async function tool(action,id){
+  if(busy)return
+  if(action==="restore"){
+    if(!backupID.test(id)||!id)return
+    if(online){$("note").textContent="请先在概览停止核心，再恢复备份";return}
+    if(!confirm("备份："+backupLabel(id)+"。将恢复设置、本地配置和订阅，并放弃未保存的编辑。当前配置会先备份。继续？"))return
+  }
+  busy=true;buttons();$("note").textContent="处理中…"
+  try{
+    let message=""
+    switch(action){
+      case "backup":await run(ctl+"backup");message="已备份到本机";await versions();break
+      case "backups":await versions();break
+      case "restore":
+        await run(ctl+"restore "+id);closeSub();await refresh();await versions()
+        message="已恢复。请检查配置，再启动服务。";break
+      case "check":await run(ctl+"check");message="配置校验通过，未重启服务";break
+      case "diagnose":showPage("more");report("本机诊断",await run(ctl+"diagnose"));break
+      case "log":{
+        const type=$("logType").value
+        if(!["core","check","boot","upgrade"].includes(type))return
+        report("日志摘要 · "+type,await run(ctl+"log "+type));break
+      }
+    }
+    $("note").textContent=message
+  }catch(e){
+    $("note").textContent=action==="check"?"校验失败，请检查配置或查看配置校验日志。":e.message
+    if(action==="log"||action==="diagnose")$("results").hidden=true
+  }finally{busy=false;buttons()}
+}
+for(const b of document.querySelectorAll("[data-tool]"))b.onclick=()=>tool(b.dataset.tool)
+$("logType").onchange=()=>tool("log")
+async function refresh(){
+  mode="";online=false;cnSaved=""
+  const [status,current,pid,mark]=(await run(ctl+"status")).split(" · ")
+  if(!Object.prototype.hasOwnProperty.call(hints,current))throw Error("无法识别当前模式")
+  mode=current;online=status==="Online";paused=online&&mark==="Paused"
+  $("state").textContent=paused?"已暂停接管":online?"核心运行中":"核心已停止"
+  $("light").classList.toggle("on",online);$("light").classList.toggle("paused",paused)
+  $("detail").textContent=[labelMode[mode],pid].filter(Boolean).join(" · ")
+  $("modeText").textContent=labelMode[mode]+" ›"
+  $("routeInfo").textContent=paused?"不再自动接管。手动代理仍可用，恢复或停止后可修改设置。":!online?"启动前请关闭其他 VPN 和透明代理。":mode==="mixed"?hints.mixed:"自动接管 · "+hints[mode]
+  $("power").textContent=online?"停止":"启动"
+  $("power").classList.toggle("primary",!online)
+  $("pause").hidden=!online||mode==="mixed";$("pause").textContent=paused?"恢复代理":"暂停代理"
+  $("stats").hidden=!online;$("memory").textContent=$("uptime").textContent="—"
+  if(online){
+    const [sec,rss]=(await run(ctl+"metrics").catch(()=>"-1 -1")).split(/\s+/).map(Number)
+    $("uptime").textContent=duration(sec);$("memory").textContent=rss>0?bytes(rss*1024):"—"
+  }
+  $("hint").textContent=hints[mode]+"。切换模式会启动或重启服务。"
+  document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===mode))
+  showPage(page)
+  if(mode==="tproxy"){
+    const [bits,n4,n6,date]=(await run(ctl+"cn-info")).split(/\r?\n/)
+    if(!/^[01]{2}$/.test(bits)||!date)throw Error("规则信息读取失败")
+    cnSaved=bits;$("cn4").checked=bits[0]==="1";$("cn6").checked=bits[1]==="1"
+    $("n4").textContent=`ipv4-cn-ip · ${n4} 段`;$("n6").textContent=`ipv6-cn-ip · ${n6} 段`
+    $("stamp").textContent="获取时间 · "+date;$("applyCN").textContent=online?"保存并重启服务":"保存 · 下次启动生效"
+  }
+  libraryReady=false
+  try{library=JSON.parse(await run(ctl+"sub-list"));cards();libraryReady=true}catch{
+    $("cards").replaceChildren();$("welcome").hidden=$("syncAll").hidden=true
+    $("summary").textContent=$("subCount").textContent="订阅库读取失败";$("recent").textContent="";$("dnsText").textContent="—"; $("note").textContent="无法读取订阅库，请检查 subctl 和数据文件" }
+  if(["tun","redir","tproxy"].includes(mode)){load(await run(ctl+"list-apps"));$("policyText").textContent=kind==="all"?"全部应用 ›":(kind==="deny"?"黑名单":"白名单")+" · "+chosen.size+" 包 ›";$("save").textContent=online?"保存并重启服务":"保存 · 下次启动生效"}
+}
+async function act(a){
+  if(busy)return
+  if(paused&&!["resume","panel","key","stop","status"].includes(a)){$("note").textContent="已暂停接管，请先恢复代理或停止服务。";return}
+  if(!["key","panel","save"].includes(a)&&mode!=="mixed"&&saved&&value()!==saved&&!confirm("放弃未保存的应用名单更改？"))return
+  if(!["key","panel","cn-set"].includes(a)&&cnSaved&&flags()!==cnSaved&&!confirm("放弃未保存的绕过设置？"))return
+  busy=true;buttons();$("note").textContent="处理中…"
+  try {
+    if(a==="key"){
+      const t=$("token");t.textContent=t.textContent?"":await run(ctl+"key");setTimeout(()=>t.textContent="",20000);$("note").textContent="";return
+    }
+    if(a==="panel"){await run(ctl+a);$("note").textContent="";return}
+    if(a==="cn-set"||a==="cn-update"){
+      if(mode!=="tproxy")return
+      await run(ctl+(a==="cn-set"?"cn-set "+flags():a))
+    }else if(a==="save"){
+      if(!["tun","redir","tproxy"].includes(mode)||!["all","deny","allow"].includes(kind)||![...chosen].every(validPkg))throw Error("应用策略无效")
+      await run(ctl+"apps "+mode+" "+value())
+    }else if(a!=="status"&&actions.includes(a))await run(ctl+a)
+    $("note").textContent=a==="save"?"已保存应用策略":a==="cn-set"?"已保存绕过设置":a==="cn-update"?"规则已更新":""
+    await refresh()
+  }catch(e){$("note").textContent=e.message;if(!mode)$("state").textContent="连接失败，请到更多查看诊断";else if(a!=="status")await refresh().catch(()=>{})}
+  finally{busy=false;buttons()}
+}
+document.querySelectorAll("[data-scope]").forEach(b=>b.onclick=()=>{scope=b.dataset.scope;draw()})
+$("query").oninput=()=>draw()
+$("selected").onclick=()=>{only=!only;$("selected").setAttribute("aria-pressed",only);draw()}
+$("clear").onclick=()=>{if(confirm("清空所有已选应用，包括当前筛选之外的应用？")){chosen.clear();draw()}}
+document.querySelectorAll("[data-type]").forEach(b=>b.onclick=()=>{kind=b.dataset.type;draw()})
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{if(mode!==b.dataset.mode)act("mode "+b.dataset.mode)})
+for(const id of ["restart","panel","key","save"])$(id).onclick=()=>act(id)
+$("power").onclick=()=>act(online?"stop":"start")
+$("refresh").onclick=()=>act("status")
+if(window.ksu&&typeof ksu.exec==="function")act("status")
+else{busy=true;buttons();$("state").textContent="请在 KernelSU 中打开"}

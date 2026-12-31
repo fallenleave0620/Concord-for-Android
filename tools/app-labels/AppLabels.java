@@ -2,7 +2,12 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.os.Looper;
+import android.util.Base64;
+import java.io.ByteArrayOutputStream;
 import java.util.regex.Pattern;
 
 /** One short-lived app_process for the main user. No app code is loaded. */
@@ -25,8 +30,37 @@ public final class AppLabels {
         }
     }
 
+    private static void printIcons(PackageManager pm, String[] packages) {
+        if (packages.length > 24) throw new IllegalArgumentException("Too many packages");
+        Bitmap bitmap = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        for (String pkg : packages) {
+            if (!pkg.matches("[a-zA-Z0-9_.]+")) continue;
+            try {
+                ApplicationInfo app = pm.getApplicationInfo(pkg, 0);
+                if (app.uid < 0 || app.uid >= 100000) continue;
+                Drawable icon = app.loadIcon(pm);
+                if (icon == null) continue;
+                bitmap.eraseColor(0);
+                icon.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
+                icon.draw(canvas);
+                buffer.reset();
+                if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer)) {
+                    System.out.println(pkg + "\t" + Base64.encodeToString(buffer.toByteArray(), Base64.NO_WRAP));
+                }
+            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                // Missing or incompatible resources: keep the text fallback for this row.
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         PackageManager pm = systemContext().getPackageManager();
+        if (args.length > 0) {
+            printIcons(pm, args);
+            return;
+        }
         for (ApplicationInfo app : pm.getInstalledApplications(0)) {
             if (app.uid < 0 || app.uid >= 100000) continue;
             try {

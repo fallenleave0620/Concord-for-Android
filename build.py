@@ -1,4 +1,4 @@
-"""Run from this branch: python3 pack.py /path/to/patched/concord [output-directory]."""
+"""Run from this branch: python3 build.py /path/to/patched/concord [output-directory]."""
 from pathlib import Path
 import hashlib, io, json, re, sys, urllib.request, zipfile
 from urllib.parse import urlparse
@@ -46,34 +46,34 @@ name = f"Concord-Root-{version}-arm64.zip"
 require(update["zipUrl"] == f"https://github.com/fallenleave0620/concord/releases/download/module-v{version}/{name}", "zipUrl")
 root = Path("module")
 paths = ["action.sh", "ctl.sh", "customize.sh", "service.sh", "uninstall.sh", "skip_mount",
-         "module.prop", "README.md", "config.yaml", "root-tun.patch", "webroot/control.js",
-         "webroot/index.html", "licenses/Concord-LICENSE", "licenses/Concord-THIRD_PARTY_NOTICES.md",
-         "META-INF/com/google/android/update-binary", "META-INF/com/google/android/updater-script"]
-def installed_path(name):
-    if name == "config.yaml":
-        return "internal/default-profile.yaml"
-    if name.startswith("licenses/") or name == "root-tun.patch":
-        return "META-INF/" + name
-    return name
-
-files = {installed_path(n): (root/n).read_bytes() for n in paths}
+         "module.prop", "README.md", "META-INF/com/google/android/update-binary",
+         "META-INF/com/google/android/updater-script"]
+files = {n: (root/n).read_bytes() for n in paths}
+files["internal/default-profile.yaml"] = Path("concord/defaults/config.yaml").read_bytes()
+files["META-INF/root-tun.patch"] = Path("tools/patches/root-tun.patch").read_bytes()
+for license_name in ("Concord-LICENSE", "Concord-THIRD_PARTY_NOTICES.md"):
+    files["META-INF/licenses/" + license_name] = (root/"licenses"/license_name).read_bytes()
+for asset in ("index.html", "control.js", "style.css"):
+    files["webroot/" + asset] = (Path("webui")/asset).read_bytes()
+for part in ("apps", "config", "network", "rules", "service", "upgrade", "diagnostics"):
+    files[f"internal/scripts/{part}.sh"] = Path(f"concord/scripts/{part}.sh").read_bytes()
 import os, subprocess, tempfile
 env = dict(os.environ, GOOS="android", GOARCH="arm64", CGO_ENABLED="0")
 def build_labels(tmp):
     sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
     android = sorted(sdk.glob("platforms/android-*/android.jar"))[-1]
     d8 = sorted(sdk.glob("build-tools/*/d8"))[-1]
-    subprocess.run(["javac", "--release", "8", "-cp", android, "-d", tmp, "AppLabels.java"], check=True)
+    subprocess.run(["javac", "--release", "8", "-cp", android, "-d", tmp, "tools/app-labels/AppLabels.java"], check=True)
     subprocess.run([d8, "--min-api", "26", "--lib", android, "--output", tmp,
-                    Path(tmp)/"AppLabels.class"], check=True)
+                    *sorted(Path(tmp).glob("AppLabels*.class"))], check=True)
     return (Path(tmp)/"classes.dex").read_bytes()
 
 with tempfile.TemporaryDirectory() as tmp:
     files["internal/bin/app-labels.dex"] = build_labels(tmp)
     exe = Path(tmp)/"subctl"
-    subprocess.run(["go","build","-mod=readonly","-trimpath","-ldflags=-s -w -buildid=","-o",str(exe),"."], cwd="subscriptions", env=env, check=True)
+    subprocess.run(["go","build","-mod=readonly","-trimpath","-ldflags=-s -w -buildid=","-o",str(exe),"."], cwd="tools/subctl", env=env, check=True)
     files["internal/bin/subctl"] = exe.read_bytes()
-    dep = subprocess.check_output(["go","list","-m","-f","{{.Dir}}","gopkg.in/yaml.v3"],cwd="subscriptions",env=env,text=True).strip()
+    dep = subprocess.check_output(["go","list","-m","-f","{{.Dir}}","gopkg.in/yaml.v3"],cwd="tools/subctl",env=env,text=True).strip()
     for key in ("LICENSE", "NOTICE"):
         files["META-INF/licenses/yaml-"+key] = (Path(dep)/key).read_bytes()
     go_license = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()) / "LICENSE"

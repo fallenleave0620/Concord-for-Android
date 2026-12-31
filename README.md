@@ -2,9 +2,22 @@
 
 Magisk / KernelSU 代理模块，支持 TUN、TProxy、Redir、Mixed、分应用代理和多订阅聚合。与普通 Android CLI 分开发版。
 
-[安装、配置和排障](module/README.md) · [更新记录](CHANGELOG.md) · [预发布](https://github.com/fallenleave0620/concord/releases/tag/module-v0.9.0)
+[安装、配置和排障](module/README.md) · [更新记录](CHANGELOG.md) · [发布记录](https://github.com/fallenleave0620/concord/releases)
 
-从 v0.8.0 及更早版本升级需要重启一次。只编辑 `/data/adb/concord-root/config.yaml`，不要上传含密钥或订阅的配置。
+**从 v0.x 升级必须重启一次，旧配置不再自动导入。** 首次重启会把旧配置、订阅、名单、规则和缓存隔离到 `/data/adb/concord-root/backups/reset-*/previous/`，保留已有备份与独立日志。新配置默认 TUN，重新生成面板密钥，请重新添加订阅。安装前请另行备份；旧存档含敏感信息，不要分享或整目录回填。仅跨配置代次重置，同代小更新保留设置。
+
+`/data/adb/concord-root/` 下，`settings.yaml` 管接管模式和应用名单，`config.yaml` 管无订阅时的 Clash 分流。请勿分享包含密钥、节点或订阅的文件。
+
+## 源码导航
+
+| 目录 | 用途 |
+| --- | --- |
+| [module](module/) | 管理器安装、开机、控制、卸载入口和手机端说明 |
+| [concord/scripts](concord/scripts/) · [defaults](concord/defaults/) | 按功能拆分的控制逻辑、默认 Clash 模板 |
+| [webui](webui/) | 管理页 HTML、CSS、JS，打包为 `webroot/` |
+| [tools](tools/) | Go 配置助手、应用标签助手、核心补丁与 Release 校验 |
+| [tests](tests/) | 隔离的安装、升级、服务、订阅和网络模拟 |
+| [build.py](build.py) | 按允许清单组装 ZIP；`release.json` 为候选版本，公开验证后才更新 `update.json` |
 
 ## 构建和开源许可
 
@@ -12,7 +25,7 @@ Magisk / KernelSU 代理模块，支持 TUN、TProxy、Redir、Mixed、分应用
 
 | 组件与对应源码 | 许可及说明 |
 | --- | --- |
-| [Concord v0.1.1+3](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) + [Root TUN 补丁](module/root-tun.patch) | [GPL-3.0-or-later](module/licenses/Concord-LICENSE)，修改为可选的 Root 自建 TUN；含 [第三方声明](module/licenses/Concord-THIRD_PARTY_NOTICES.md)，包括 Max Lv 的 meow-rs（MIT） |
+| [Concord v0.1.1+3](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) + [Root TUN 补丁](tools/patches/root-tun.patch) | [GPL-3.0-or-later](module/licenses/Concord-LICENSE)，修改为可选的 Root 自建 TUN；含 [第三方声明](module/licenses/Concord-THIRD_PARTY_NOTICES.md)，包括 Max Lv 的 meow-rs（MIT） |
 | [Zashboard](https://github.com/Zephyruso/zashboard) | MIT，官方正式版完整 dist.zip，版本及摘要见 ZIP 内 META-INF/Zashboard.source |
 | [Go](https://go.dev/LICENSE) / [go-yaml v3.0.1](https://github.com/go-yaml/yaml/tree/v3.0.1) | BSD-3-Clause / MIT 及 Apache-2.0，保留 NOTICE |
 | [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) / [china-operator-ip](https://github.com/gaoyifan/china-operator-ip) | GeoSite、GeoIP 及 CN 双栈网段，数据归各上游作者所有，适用各自的许可与来源声明。 |
