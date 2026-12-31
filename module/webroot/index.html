@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Concord Root</title><style>
+body{background:#10191c;color:#eff5f3;font:16px/1.6 system-ui;margin:0}main{max-width:32rem;margin:auto;padding:12vh 6vw 4rem}small{letter-spacing:.16em;color:#93d5c6}h1{font-size:2.4rem;margin:.4rem 0}button{font:inherit;border:0;border-radius:14px;padding:12px 15px;background:#223337;color:inherit;margin:4px 0}button:active{background:#385251}button:disabled{opacity:.5}div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#panel{width:100%;background:#9ae5cc;color:#112c26;font-weight:bold}p,pre{color:#acbfbb;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}section{padding:14px 0;border-top:1px solid #324348;margin-top:22px}code{color:#9ae5cc}</style>
+<main><small>ANDROID  /  ARM64</small><h1>Concord Root</h1><pre id="state">正在检查服务…</pre>
+<button id="panel" data-act="panel">打开 Zashboard ↗</button><p>面板在本机浏览器打开 · 127.0.0.1:9090/ui/</p>
+<button id="key">查看本机面板密钥</button><code id="token"></code>
+<section>接管方式 · 点击后重启服务<div><button data-act="mode tun">TUN</button><button data-act="mode tproxy">TProxy</button><button data-act="mode redir">Redir</button><button data-act="mode mixed">Mixed</button></div>
+<p>TUN / TProxy 双栈 TCP + UDP · Redir 仅 IPv4 TCP · Mixed 仅手动代理。新装默认直连。</p></section>
+<div><button data-act="start">启动</button><button data-act="restart">重启</button><button data-act="stop">停止</button></div><pre id="note"></pre></main><script src="control.js"></script></html>

@@ -1,0 +1,36 @@
+# Concord Root · 只编辑此配置；端口、控制器和 tun 由模块生成。
+mode: rule
+log-level: warning
+ipv6: true
+profile:
+  store-selected: true
+dns:
+  enable: true
+  listen: 127.0.0.1:1053
+  ipv6: true
+  enhanced-mode: redir-host
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+
+# 方式一：把 proxies: [] 换成可信节点列表，在下方 proxies 中添加节点名。
+proxies: []
+# 方式二：取消下方 provider 块和 use 行的注释，替换为自己的 Clash 节点订阅。
+# proxy-providers:
+#   airport:
+#     type: http
+#     url: "https://example.invalid/replace-me"
+#     path: ./providers/airport.yaml
+#     interval: 86400
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [DIRECT]
+    # use: [airport]
+rules:
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+  - MATCH,PROXY

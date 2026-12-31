@@ -1,0 +1,8 @@
+#!/system/bin/sh
+MOD=${0%/*}
+(
+  until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 3; done
+  sleep 5
+  [ ! -e "$MOD/disable" ] && [ ! -e "$MOD/remove" ] || exit 0
+  /system/bin/sh "$MOD/ctl.sh" start
+) </dev/null >>/data/adb/concord-root/boot.log 2>&1 &
