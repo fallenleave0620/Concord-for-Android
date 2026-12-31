@@ -3,5 +3,5 @@ name=Concord for Android
 version=1.0.5 (Concord 0.1.1+3)
 versionCode=1005
 author=fallenleave0620
-description=基于 Concord 的 Android arm64 代理模块，适用于 KernelSU / Magisk。支持多订阅聚合、Smart 智能选路和分应用代理。请先停用其他透明代理或 VPN。
+description=基于 Concord 的 Android arm64 代理模块。支持多订阅聚合、Smart 智能选路和分应用代理，可在 KernelSU 管理页设置开机自启、查看运行配置与脱敏日志。请先停用其他透明代理或 VPN。
 updateJson=https://raw.githubusercontent.com/fallenleave0620/concord/magisk-module/update.json

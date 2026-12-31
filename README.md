@@ -2,7 +2,9 @@
 
 Concord for Android（原 Concord Root）是面向 Android arm64 的 KernelSU / Magisk 代理模块，基于 Rust 编写的 Concord 核心。由社区维护，与上游官方客户端及普通 Android CLI 分开发版。
 
-在 KernelSU 管理页添加 Clash / Mihomo 格式的订阅，即可合并多个来源的节点、按应用选择代理范围，并用 Smart 智能选路。管理页还可查看 DNS 接管状态、内存压力和运行日志；切换节点与策略请打开内置的 Zashboard。
+在 KernelSU 管理页添加 Clash / Mihomo 格式的订阅，合并多个来源的节点，再按应用选择哪些流量走代理。各地区的 Smart 策略组结合测速和实际连接表现选择节点，也可在内置 Zashboard 中手动切换策略。
+
+在「更多」中可以设置开机自启、查看当前核心的启动配置摘要，并按 DNS、分流或错误筛选脱敏日志。遇到连接问题时，可对照最近两次运行记录，检查配置是否生效、流量命中了哪条规则。
 
 - **TUN（默认）**：接管 TCP 和 UDP，使用 GeoSite 与 GeoIP 分流。
 - **TProxy**：可让中国大陆 IP 提前直连，优先使用 ipset，不可用时回退到 iptables 分桶。

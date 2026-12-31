@@ -1,5 +1,7 @@
 # Concord for Android v1.0.5 · Android arm64 测试版
 
+在 KernelSU 的「概览」启动或暂停代理，在「订阅」合并节点，在「应用」设置黑白名单。需要排查连接问题时，到「更多」查看运行时配置、DNS 接管状态和脱敏日志。
+
 原名 Concord Root。模块 ID 仍为 `concord_root`，请原地更新，不要先卸载。v1.0.x 同代保留配置；从 v0.x 升级请先看下方「升级与恢复」。
 
 ## 三步上手
