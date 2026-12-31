@@ -1,4 +1,8 @@
-# Concord Root · Android arm64
+# Concord for Android
+
+原名 Concord Root · Android arm64 · 社区维护，非上游官方客户端。
+
+[KernelSU 更新清单](update.json) · [维护与发版指南](MAINTENANCE.md) · [构建记录](https://github.com/fallenleave0620/concord/actions/workflows/module.yml)
 
 Magisk / KernelSU 代理模块，支持 TUN、TProxy、Redir、Mixed、分应用代理和多订阅聚合。与普通 Android CLI 分开发版。
 

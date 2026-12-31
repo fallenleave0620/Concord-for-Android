@@ -315,7 +315,7 @@ func initState(root string) error {
 	if err != nil {
 		return err
 	}
-	const guide = `# Concord Root · 模块设置。建议在 WebUI 修改；手改后请重启服务。
+	const guide = `# Concord for Android · 模块设置。建议在 WebUI 修改；手改后请重启服务。
 # 本文件含控制器密钥，请勿分享。无订阅时的分流规则和 DNS 请编辑 config.yaml。
 # mode：tun、tproxy、redir 为透明接管；mixed 只提供本地代理端口，不按应用接管。
 # apps.policy：all 接管全部应用，deny 排除名单内应用，allow 仅接管名单内应用。

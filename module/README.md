@@ -1,4 +1,6 @@
-# Concord Root v1.0.1 · Android arm64 测试版
+# Concord for Android v1.0.2 · Android arm64 测试版
+
+原名 Concord Root。模块 ID 仍为 `concord_root`，请原地更新，不要先卸载。v1.0.x 同代保留配置；从 v0.x 升级请先看下方「升级与恢复」。
 
 ## 三步上手
 

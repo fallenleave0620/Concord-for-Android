@@ -31,7 +31,7 @@ func filterProvider(pr object) {
 }
 
 // Keep the offline routing policy identical to the shipped module profile.
-const defaultsYAML = `# Concord Root · 本地分流（仅在没有订阅时使用）
+const defaultsYAML = `# Concord for Android · 本地分流（仅在没有订阅时使用）
 # 有订阅时，请在 WebUI 管理订阅和 DNS 覆写。手改此文件后需重启服务。
 # 接管模式和应用名单在 settings.yaml；端口、控制器、密钥和 tun 由模块生成，请勿在此添加。
 # 使用空格缩进。配置可能包含节点密码，请勿公开分享。

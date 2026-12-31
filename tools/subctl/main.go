@@ -87,7 +87,7 @@ func main() {
 		} else if mode == "tproxy" || tune.Mode != "inherit" {
 			profile, err := os.ReadFile("profile.yaml")
 			need(err == nil, "无法读取本地配置")
-			if mode == "tproxy" && string(profile) == defaultsYAML {
+			if mode == "tproxy" && (string(profile) == defaultsYAML || string(profile) == strings.Replace(defaultsYAML, "Concord for Android", "Concord Root", 1)) {
 				body = encodeProfile(routingDefaults(mode))
 			} else if tune.Mode != "inherit" {
 				body = string(profile)

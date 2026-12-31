@@ -1,4 +1,4 @@
-name: Concord Root arm64
+name: Concord for Android · arm64
 on:
   push:
     branches: [magisk-module]
@@ -8,6 +8,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.package.outputs.digest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -18,20 +21,45 @@ jobs:
           go test -count=1 ./...
           go vet ./...
           cd ../..
+          python3 -B tests/publish.py
           node --check webui/control.js
           for f in module/*.sh concord/scripts/*.sh; do sh -n "$f"; done
           for t in tests/*.sh; do sh "$t"; done
       - name: Verify and reuse released Root TUN core
         run: python3 tools/release_core.py
-      - name: Package and verify ZIP
+      - id: package
+        name: Package and verify ZIP
         run: |
           mkdir output
           python3 build.py concord-android-arm64 output
           cd output
           unzip -tq *.zip
           sha256sum *.zip > SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+          echo "digest=$(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: concord-root
           path: output/
           if-no-files-found: error
+
+  publish:
+    if: >-
+      github.repository == 'fallenleave0620/concord' && github.ref == 'refs/heads/magisk-module' && startsWith(github.event.head_commit.message, 'release: module-v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency: concord-module-publish
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Publish verified prerelease and advance KernelSU feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_DIGEST: ${{ needs.build.outputs.digest }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact }}
+        run: python3 -I tools/publish.py

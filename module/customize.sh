@@ -2,7 +2,7 @@
 [ "$ARCH" = arm64 ] || abort "Android arm64 required"
 [ "$API" -ge 24 ] || abort "Android API 24+ required"
 D=/data/adb/concord-root
-ui_print "- Concord Root: disable NetProxy / other VPNs first"
+ui_print "- Concord for Android: disable NetProxy / other VPNs first"
 umask 077
 # Some managers extract the full archive, including distribution-only notices.
 case "$MODPATH" in /*/concord_root|/*/module) rm -rf "$MODPATH/META-INF" || abort "Cannot exclude metadata";; esac

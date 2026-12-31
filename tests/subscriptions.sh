@@ -60,6 +60,8 @@ alive(){ return 0; };finish(){ :; };start(){ cmp -s before subs.json; }
 if (change delete "$req");then exit 4;fi;cmp before subs.json
 alive(){ return 1; };change delete "$req";render mixed
 grep -q 223.5.5.5 candidate.yaml
+sed -i '1s/Concord for Android/Concord Root/' profile.yaml
+render tproxy; grep -q RULE-SET,cc-v4 candidate.yaml; grep -q RULE-SET,cc-v6 candidate.yaml
 echo "# local edits" >>profile.yaml
 render tproxy; grep -q "# local edits" candidate.yaml
 ! grep -q cc-v candidate.yaml || exit 8
