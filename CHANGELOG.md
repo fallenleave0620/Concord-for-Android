@@ -1,3 +1,9 @@
+# Concord Root v0.3.0 · arm64
+
+Material 风格 KernelSU 控制页，适配系统深浅色。TUN、TProxy、Redir 支持主用户分应用代理，Mixed 隐藏名单。默认全部接管，按包名或 UID 搜索。运行中保存会重启服务，失败尝试恢复。Redir 仅 IPv4 TCP。
+
+升级保留配置与密钥。切换或安装应用后请重启服务重新解析 UID。
+
 # Concord Root v0.2.0 · arm64
 
 新增 TProxy 双栈 TCP/UDP（本机主用户普通应用），支持 KernelSU WebUI 和命令行切换。

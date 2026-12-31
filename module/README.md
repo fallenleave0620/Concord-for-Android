@@ -1,4 +1,4 @@
-# Concord Root 0.2.0 · Android arm64 测试版
+# Concord Root 0.3.0 · Android arm64 测试版
 
 自用目标：一加 Ace 3V / android14-6.1 / Magisk 或 KernelSU。未在手机上实测。
 先停用 NetProxy、其他透明代理、自启服务和 VPN，再在管理器中从本地安装 ZIP 并重启。无需刷入 recovery。模块不更改 SELinux，也不下载可执行文件。
@@ -54,3 +54,9 @@ Zashboard v3.30.0，MIT，来自 https://github.com/Zephyruso/zashboard/releases
 ## 在线升级
 
 首次从本地安装 v0.2.0 后，管理器通过 module.prop 指定的 updateJson 查询新包，仅在远程 versionCode 更高时提示。下载后由用户确认安装并重启。老包没有更新入口，需手动升级一次。
+## 分应用代理
+
+在 KernelSU 模块 WebUI 中切换「全部」「黑名单」（选中绕过）或「白名单」（只接管选中项），按包名或 UID 搜索后勾选，点保存。未保存的修改在刷新、切换模式或重启时放弃。
+TUN、TProxy、Redir 共用一份名单，Redir 只处理 IPv4 TCP。Mixed 不做自动接管，不显示也不执行名单；手动指定的代理不受限制。
+主用户 UID 10000–99999；共享 UID 的应用一起生效。名单写入 /data/adb/concord-root/apps。安装、卸载或重装应用后重启核心以更新 UID。白名单没有有效应用时拒绝应用，启动时也不会扩大接管范围。
+运行中保存将短暂断开并重启，失败尝试恢复；停止时仅保存。

@@ -54,7 +54,65 @@ EOF
   cat profile.yaml >> candidate.yaml && "$B" -t -c "$D/candidate.yaml"
 }
 ipt() { /system/bin/iptables -w 3 -t nat "$@"; }
-rule() { ip "-$1" rule "$2" pref "$PREF" uidrange 10000-99999 lookup "$TABLE"; }
+# Primary user only. Resolve package names at each start, never persist UID identity.
+kawk() {
+  if command -v awk >/dev/null; then awk "$@"; return; fi
+  for bb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox; do
+    if [ -x "$bb" ]; then "$bb" awk "$@"; return; fi
+  done
+  return 1
+}
+packages() {
+  raw=$(cmd package list packages -U --user 0) || return 1
+  printf '%s\n' "$raw" | kawk '
+    /^package:[a-zA-Z0-9_.]+ uid:[0-9]+/ {
+      split($1,p,":"); split($2,u,":"); if (u[2]>=10000 && u[2]<=99999) { print p[2],u[2]; n++ }
+    } END { if (!n) exit 1 }'
+}
+policy() { if [ -f apps ]; then cat apps; else echo all; fi; }
+ranges() {
+  kind=$(head -n 1 "$1") || return 1
+  case $kind in all) echo 10000-99999; return;; allow|deny) :;; *) return 1;; esac
+  catalog=$(packages) || return 1
+  printf '%s\n' "$catalog" | kawk -v kind="$kind" '
+    NR==FNR { if (FNR>1) wanted[$1]=1; next }
+    ($1 in wanted) { picked[$2]=1; found=1 }
+    END {
+      if (kind=="allow" && !found) exit 1
+      first=0
+      for (i=10000;i<=100000;i++) {
+        take=(i<100000 && ((i in picked)==(kind=="allow")))
+        if (take && !first) first=i
+        if (!take && first) { print first "-" (i-1); first=0 }
+      }
+    }' "$1" -
+}
+rule() {
+  if [ "$2" = add ]; then
+    while read -r range; do
+      echo "$range" >> "own$1" || return 1
+      ip "-$1" rule add pref "$PREF" uidrange "$range" lookup "$TABLE" || return 1
+    done < uid.ranges
+  else
+    if [ ! -s "own$1" ]; then ip "-$1" rule del pref "$PREF" uidrange 10000-99999 lookup "$TABLE"; return; fi
+    while read -r range; do
+      ip "-$1" rule del pref "$PREF" uidrange "$range" lookup "$TABLE" || :
+    done < "own$1"
+  fi
+}
+# Reject gaps inside the module chain, retaining the original single OUTPUT jump.
+filter_apps() {
+  nextuid=10000
+  while IFS=- read -r lo hi; do
+    if [ "$lo" -gt "$nextuid" ]; then
+      "$1" -A "$2" -m owner --uid-owner "$nextuid-$((lo-1))" -j RETURN || return 1
+    fi
+    nextuid=$((hi+1))
+  done < uid.ranges
+  if [ "$nextuid" -le 99999 ]; then
+    "$1" -A "$2" -m owner --uid-owner "$nextuid-99999" -j RETURN || return 1
+  fi
+}
 # Set only one mark bit so netd retains the network ID and permission bits.
 TPMARK=0x40000000/0x40000000
 tp_family() {
@@ -78,6 +136,7 @@ tp_add() {
   : > "tp$tf.out" || { tm -X "$to"; return 1; }
   tm -N "$ti" || return 1
   : > "tp$tf.in" || { tm -X "$ti"; return 1; }
+  filter_apps tm "$to" || return 1
   for dest in $tn; do tm -A "$to" -d "$dest" -j RETURN || return 1; done
   tm -A "$to" -m addrtype --dst-type LOCAL -j RETURN || return 1
   for proto in tcp udp; do
@@ -126,6 +185,9 @@ route_app() {
 lan="0.0.0.0/8 10.0.0.0/8 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4"
 lan6="::1/128 fe80::/10 fc00::/7 ff00::/8"
 setup_net() {
+  if [ "$mode" != mixed ]; then
+    policy > apps.active && ranges apps.active > uid.ranges || return 1
+  fi
   case $mode in
     tproxy) tp_add 4 && tp_add 6;;
     tun)
@@ -136,6 +198,7 @@ setup_net() {
     redir)
       ipt -N "$CHAIN" || return 1
       : > ownredir
+      filter_apps ipt "$CHAIN" || return 1
       for addr in $lan; do ipt -A "$CHAIN" -d "$addr" -j RETURN || return 1; done
       ipt -A "$CHAIN" -p tcp -j REDIRECT --to-ports 7892 &&
       ipt -I OUTPUT 1 -p tcp -m owner --uid-owner 10000-99999 -j "$CHAIN";;
@@ -195,6 +258,7 @@ start() {
   echo "Running $mode ($pid)"
 }
 case "$1" in
+  list-apps) [ "$mode" != mixed ] || fail mixed; policy && echo -- && packages || fail "无法读取应用列表";;
   watch)
     while alive && [ "$pid" = "$2" ]; do
       sleep 5
@@ -219,6 +283,25 @@ echo $$ > lock/pid
 trap 'rm -f lock/pid; rmdir lock' EXIT
 trap 'exit 1' HUP INT TERM
 case "$1" in
+  apps)
+    [ "$mode" != mixed ] && [ "$2" = "$mode" ] || fail "模式已更改，请刷新"
+    case "$3" in all|allow|deny) :;; *) fail policy;; esac
+    kind=$3; shift 3
+    for pkg do case "$pkg" in ""|*[!a-zA-Z0-9_.]*) fail package;; esac; done
+    { echo "$kind"; for pkg do echo "$pkg"; done; } > apps.next || fail write
+    ranges apps.next > ranges.next || fail "应用列表不可用或白名单无有效应用"
+    policy > apps.old || fail backup
+    mv -f apps.next apps || fail save
+    if alive; then
+      finish
+      if ! (start); then
+        mv -f apps.old apps || fail rollback
+        (start) || fail "未能恢复服务，请检查日志"
+        fail "应用失败，已恢复原名单"
+      fi
+    fi
+    rm -f apps.old ranges.next
+    echo "已保存应用策略";;
   start) start;;
   stop) finish; echo Stopped;;
   reap) if [ "$(cat pid 2>/dev/null)" = "$2" ]; then finish; fi;;

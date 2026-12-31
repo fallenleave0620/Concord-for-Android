@@ -47,3 +47,21 @@ mode=redir; setup_net; cleanup
 grep -q "REDIRECT --to-ports 7892" trace
 grep -q "nat -D OUTPUT" trace
 echo "PASS: render, dual stack, partial failure, cleanup, mixed and redir"
+unset reject
+cmd() {
+  printf "%s\n" "package:com.alpha uid:10000" "package:com.beta uid:10001" "package:com.shared uid:10001" "package:com.last uid:99999" "package:android uid:1000"
+}
+printf 'allow\ncom.beta\n' > apps
+: >trace; mode=tun; setup_net
+grep -q "uidrange 10001-10001" trace
+echo all >apps; cleanup
+grep -q "ip -6 rule del pref 8843 uidrange 10001-10001" trace
+printf 'deny\ncom.shared\n' > apps
+: >trace; mode=tproxy; setup_net; cleanup
+[ "$(grep -c -- "--uid-owner 10001-10001 -j RETURN" trace)" = 2 ]
+: >trace; mode=redir; setup_net; cleanup
+grep -q "nat -A CCORD_REDIRECT -m owner --uid-owner 10001-10001 -j RETURN" trace
+printf 'allow\ncom.missing\n' >apps
+if setup_net; then exit 7; fi
+mode=mixed; setup_net
+echo "PASS: UID filtering, shared IDs, saved cleanup, empty allow and Mixed bypass"
