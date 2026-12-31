@@ -141,16 +141,47 @@ $("saveSub").onclick=()=>{
 let page="home", cnSaved=""
 const tabs=[...document.querySelectorAll("[data-go]")]
 const flags=()=>Number($("cn4").checked).toString()+(ipv6?Number($("cn6").checked):cnSaved[1]||"0")
+let appEpoch=0, appReady=false, appPending=false, labelsDirty=false
+const afterPaint=fn=>window.requestAnimationFrame?window.requestAnimationFrame(()=>window.requestAnimationFrame(fn)):Promise.resolve().then(fn)
+function openApps(){
+  if(page!=="apps"||!mode||mode==="mixed")return
+  if(appReady){
+    afterPaint(()=>{
+      if(!appReady||page!=="apps")return
+      if(labelsDirty)draw(true)
+      loadLabels()
+    })
+    return
+  }
+  if(appPending)return
+  const epoch=appEpoch
+  appPending=true
+  $("appLoading").textContent="正在读取应用列表…"
+  $("appLoading").hidden=false
+  afterPaint(async()=>{
+    if(epoch!==appEpoch)return
+    try{
+      if(page!=="apps")return
+      const raw=await run(ctl+"list-apps")
+      if(epoch!==appEpoch||page!=="apps")return
+      load(raw)
+      appReady=true;$("appEditor").hidden=false;$("appLoading").hidden=true
+      draw();afterPaint(()=>{if(page==="apps"&&appReady)loadLabels()})
+    }catch{
+      if(epoch===appEpoch)$("appLoading").textContent="应用列表读取失败，请点顶部刷新重试。"
+    }finally{if(epoch===appEpoch)appPending=false}
+  })
+}
 function showPage(next){
   for(const b of tabs)b.setAttribute("aria-current",next===b.dataset.go?"page":"false")
   for(const p of document.querySelectorAll("[data-page]"))p.hidden=p.id!==next
   $("sources").hidden=$("cn").hidden=mode!=="tproxy"
-  $("appLink").hidden=$("appEditor").hidden=!mode||mode==="mixed"
+  $("appLink").hidden=!mode||mode==="mixed"
   $("manualOnly").hidden=mode!=="mixed"
   if(next!=="subs"){$("rawDNS").hidden=true;$("rawDNS").textContent=""}
   if(next!=="more")$("token").textContent=""
   page=next;window.scrollTo(0,0)
-  if(page==="apps"&&mode&&mode!=="mixed")loadLabels()
+  if(page==="apps")openApps()
 }
 function navigate(next){
   if(busy)return
@@ -193,7 +224,10 @@ $("updateCN").onclick=()=>act("cn-update")
 showPage(page)
 function buttons(){
   const readyCN=mode==="tproxy"&&!!cnSaved
-  document.querySelectorAll("button,input,textarea,select").forEach(b=>b.disabled=busy||b.dataset.locked==="1")
+  document.querySelectorAll("button,input,textarea,select").forEach(b=>{
+    const disabled=busy||b.dataset.locked==="1"
+    if(b.disabled!==disabled)b.disabled=disabled
+  })
   $("syncAll").disabled=$("updateAll").disabled=$("addSub").disabled=$("saveSub").disabled=busy||!libraryReady
   $("ipv6").disabled=busy||!mode||online||paused||ipv6===null
   $("dnsShare").disabled=busy||!mode||online||paused||dnsShare===null
@@ -201,7 +235,7 @@ function buttons(){
   $("cn6").disabled=busy||paused||!readyCN||!ipv6
   $("applyCN").disabled=busy||!readyCN||flags()===cnSaved
   $("updateCN").disabled=busy||!readyCN||flags()!==cnSaved
-  $("save").disabled=busy||saved===value()||(kind==="allow"&&!groups.some(g=>+g.uid>=10000&&g.names.some(p=>chosen.has(p))))
+  $("save").disabled=busy||!appReady||saved===value()||(kind==="allow"&&!groups.some(g=>+g.uid>=10000&&g.names.some(p=>chosen.has(p))))
   $("openGroups").disabled=$("panel").disabled=busy||!online
   $("restart").disabled=busy||!online||paused
   $("power").disabled=busy||!mode
@@ -231,7 +265,8 @@ async function loadLabels(){
     }
   }catch{ /* Keep the catalog usable on ROMs that restrict app_process. */ }
   finally{loadingLabels=false}
-  draw(true)
+  labelsDirty=true
+  if(page==="apps"&&appReady)draw(true)
 }
 const appAliases=new Map(Object.entries({
   "com.tencent.mm":"微信","com.tencent.mobileqq":"QQ","com.eg.android.AlipayGphone":"支付宝",
@@ -305,25 +340,19 @@ for(const id of ["selectMatches","invertMatches","dropMatches"]){
     draw()
   }
 }
-function draw(keepScroll=false){
-  $("help").textContent=({all:"接管全部普通应用。可预选名单，切换黑白名单后生效。",deny:"选中的应用绕过代理，其余接管。",allow:"只接管选中的应用，至少选择一个可代理应用。"})[kind]+" 共享 UID 同时生效，UID 低于 10000 的系统服务仅展示。"
-  document.querySelectorAll("[data-type]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.type===kind))
-  document.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.scope===scope))
-  const list=$("list"), q=$("query").value.trim().toLowerCase()
-  const top=keepScroll===true?list.scrollTop:0
-  const ordered=firstSelected?groups.slice().sort((a,b)=>Number(isChosen(b))-Number(isChosen(a))):groups
-  matches=[]
-  list.replaceChildren()
-  for(const group of ordered){
-    const {names,uid,types}=group, checked=isChosen(group), locked=isLocked(group)
-    if((only&&!checked)||(scope!=="all"&&!types.has(scope)))continue
-    const labels=names.map(n=>appLabels.get(n)||appAliases.get(n)||n).join(" · ")
-    const aliases=names.map(n=>appAliases.get(n)).join(" ")
-    const packages=names.join(" · ")
-    if(!(labels+" "+aliases+" "+packages+" "+uid).toLowerCase().includes(q))continue
-    matches.push(group)
+const batchSize=32
+let rendered=0
+function appendRows(limit=rendered+batchSize){
+  const list=$("list"), fragment=document.createDocumentFragment()
+  for(;rendered<Math.min(limit,matches.length);rendered++){
+    const group=matches[rendered]
+    const {names,uid,types,labels,packages}=group,checked=isChosen(group),locked=isLocked(group)
+    if(group.row){
+      group.box.checked=checked;group.box.disabled=busy||locked
+      showIcon(group.slot);fragment.append(group.row);continue
+    }
     const row=document.createElement("label"),text=document.createElement("span"),sub=document.createElement("small"),box=document.createElement("input")
-    box.type="checkbox";box.checked=checked;box.dataset.locked=locked?"1":"0"
+    box.disabled=busy||locked;box.type="checkbox";box.checked=checked;box.dataset.locked=locked?"1":"0"
     text.textContent=labels
     if(labels!==packages){const line=document.createElement("small");line.textContent=packages;text.append(line)}
     const type=[types.has("system")?"系统":"",types.has("user")?"用户":""].filter(Boolean).join(" / ")
@@ -332,9 +361,42 @@ function draw(keepScroll=false){
     slot.className="app-icon";slot.setAttribute("aria-hidden","true")
     slot.textContent=Array.from(labels)[0].toUpperCase()
     if(uid){slot.dataset.pkg=names[0];showIcon(slot)}
-    text.append(sub);row.append(slot,text,box);list.append(row)
+    text.append(sub);row.append(slot,text,box);fragment.append(row)
     box.onchange=()=>{setGroup(group,box.checked);draw(true)}
+    group.row=row;group.box=box;group.slot=slot
   }
+  list.append(fragment)
+  queueIcons()
+}
+function moreRows(){
+  const list=$("list")
+  if(page==="apps"&&appReady&&rendered<matches.length&&list.scrollTop+list.clientHeight+400>=list.scrollHeight)appendRows()
+}
+$("list").addEventListener("scroll",moreRows,{passive:true})
+function draw(keepScroll=false){
+  if(!appReady)return
+  $("help").textContent=({all:"接管全部普通应用。可预选名单，切换黑白名单后生效。",deny:"选中的应用绕过代理，其余接管。",allow:"只接管选中的应用，至少选择一个可代理应用。"})[kind]+" 共享 UID 同时生效，UID 低于 10000 的系统服务仅展示。"
+  document.querySelectorAll("[data-type]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.type===kind))
+  document.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.scope===scope))
+  const list=$("list"), q=$("query").value.trim().toLowerCase()
+  const top=keepScroll===true?list.scrollTop:0
+  const selected=[],rest=[]
+  for(const g of groups){
+    if(!g.search||labelsDirty){
+      g.row=g.box=null
+      g.packages=g.names.join(" · ")
+      g.labels=g.names.map(n=>appLabels.get(n)||appAliases.get(n)||n).join(" · ")
+      g.search=[g.labels,g.packages,g.uid,...g.names.map(n=>appAliases.get(n))].join(" ").toLowerCase()
+    }
+    if(scope!=="all"&&!g.types.has(scope)||q&&!g.search.includes(q))continue
+    const checked=isChosen(g)
+    if(only&&!checked)continue
+    if(firstSelected&&checked)selected.push(g);else rest.push(g)
+  }
+  labelsDirty=false;matches=selected.concat(rest)
+  const limit=keepScroll===true?Math.max(rendered,batchSize):batchSize
+  list.replaceChildren();rendered=0
+  appendRows(limit)
   if(!matches.length)list.textContent=scope==="missing"&&!q?"名单中没有已卸载的应用":"没有匹配的应用"
   list.scrollTop=top
   const editable=matches.filter(g=>!isLocked(g))
@@ -362,7 +424,7 @@ function load(raw){
   }
   groups=[...byUid.values()].sort((a,b)=>(+a.uid<10000)-(+b.uid<10000)||a.names[0].localeCompare(b.names[0]))
   for(const p of missing)groups.push({uid:"",names:[p],types:new Set(["missing"])})
-  saved=value();draw()
+  saved=value()
 }
 const memHints={
   inherit:"使用生效配置中的内存保护参数。出厂配置默认关闭。",
@@ -516,8 +578,7 @@ async function tool(action,id){
 }
 for(const b of document.querySelectorAll("[data-tool]"))b.onclick=()=>tool(b.dataset.tool)
 $("logType").onchange=()=>tool("log")
-async function readSetting(id,command){
-  const setting=await run(ctl+command).catch(()=>"")
+function readSetting(id,setting){
   const value=setting==="true"?true:setting==="false"?false:null
   $(id).checked=value===true
   $(id+"State").textContent=value===null?"读取失败，请刷新后重试":(value?"已开启":"已关闭")+(online?" · 请先停止核心再修改":" · 切换即保存，下次启动生效")
@@ -530,8 +591,15 @@ async function refresh(){
   const [status,current,pid,mark]=(await run(ctl+"status")).split(" · ")
   if(!["Online","Offline"].includes(status)||!Object.prototype.hasOwnProperty.call(hints,current))throw Error("无法识别当前模式")
   mode=current;online=status==="Online";paused=online&&mark==="Paused"
-  ipv6=await readSetting("ipv6","ipv6-get")
-  dnsShare=await readSetting("dnsShare","dns-share-get")
+  appEpoch++;appReady=appPending=false;saved="";chosen.clear();groups=[];matches=[]
+  $("list").replaceChildren();$("appEditor").hidden=$("appLoading").hidden=true
+  const summaryTask=run(ctl+"network-summary").catch(()=>"")
+  const libraryTask=run(ctl+"sub-list").catch(()=>"")
+  const statsTask=online?run(ctl+"metrics").catch(()=>"-1 -1"):null
+  const [v6,share,policy,count]=(await summaryTask).split(/\s+/)
+  ipv6=readSetting("ipv6",v6);dnsShare=readSetting("dnsShare",share)
+  $("policyText").textContent=["allow","deny","all"].includes(policy)?(policy==="all"?"全部应用 ›":(policy==="deny"?"黑名单":"白名单")+" · "+count+" 包 ›"):"读取失败"
+  $("save").textContent=online?"保存并重启服务":"保存 · 下次启动生效"
   $("state").textContent=paused?"已暂停接管":online?"核心运行中":"核心已停止"
   $("light").classList.toggle("on",online);$("light").classList.toggle("paused",paused)
   $("detail").textContent=[labelMode[mode],pid].filter(Boolean).join(" · ")
@@ -542,7 +610,7 @@ async function refresh(){
   $("pause").hidden=!online||mode==="mixed";$("pause").textContent=paused?"恢复代理":"暂停代理"
   $("stats").hidden=!online;$("memory").textContent=$("uptime").textContent="—"
   if(online){
-    const [sec,rss]=(await run(ctl+"metrics").catch(()=>"-1 -1")).split(/\s+/).map(Number)
+    const [sec,rss]=(await statsTask).split(/\s+/).map(Number)
     $("uptime").textContent=duration(sec);$("memory").textContent=rss>0?bytes(rss*1024):"—"
   }
   $("hint").textContent=hints[mode]+"。切换模式会启动或重启服务。"
@@ -556,10 +624,10 @@ async function refresh(){
     $("stamp").textContent="获取时间 · "+date;$("applyCN").textContent=online?"保存并重启服务":"保存 · 下次启动生效"
   }
   libraryReady=false
-  try{library=JSON.parse(await run(ctl+"sub-list"));cards();libraryReady=true}catch{
+  try{library=JSON.parse(await libraryTask);cards();libraryReady=true}catch{
     $("cards").replaceChildren();$("welcome").hidden=$("syncAll").hidden=true
     $("summary").textContent=$("subCount").textContent="订阅库读取失败";$("recent").textContent="";$("dnsText").textContent="—"; $("note").textContent="无法读取订阅库，请检查 subctl 和数据文件" }
-  if(["tun","redir","tproxy"].includes(mode)){load(await run(ctl+"list-apps"));$("policyText").textContent=kind==="all"?"全部应用 ›":(kind==="deny"?"黑名单":"白名单")+" · "+chosen.size+" 包 ›";$("save").textContent=online?"保存并重启服务":"保存 · 下次启动生效"}
+
 }
 async function act(a,next){
   const setting=a==="ipv6-set"?"IPv6":a==="dns-share-set"?"共享系统 DNS":""

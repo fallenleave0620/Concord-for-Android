@@ -29,6 +29,7 @@ load_scripts || fail "Incomplete control scripts"
 case "${1:-}" in
   pressure) . "$M/internal/scripts/pressure.sh" || exit 1; pressure; exit $?;;
   net-info) net_info; exit $?;;
+  network-summary) exec "$M/internal/bin/subctl" network-summary "$ROOT";;
   dns-share-get) exec "$M/internal/bin/subctl" dns-share-get "$ROOT";;
   ipv6-get) exec "$M/internal/bin/subctl" ipv6-get "$ROOT";;
   tune-get) exec "$M/internal/bin/subctl" tune-get "$ROOT";;

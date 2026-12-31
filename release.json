@@ -1,6 +1,6 @@
 {
-  "version": "v1.0.3",
-  "versionCode": 1003,
-  "zipUrl": "https://github.com/fallenleave0620/concord/releases/download/module-v1.0.3/Concord-Root-1.0.3-arm64.zip",
+  "version": "v1.0.4",
+  "versionCode": 1004,
+  "zipUrl": "https://github.com/fallenleave0620/concord/releases/download/module-v1.0.4/Concord-Root-1.0.4-arm64.zip",
   "changelog": "https://raw.githubusercontent.com/fallenleave0620/concord/magisk-module/CHANGELOG.md"
 }

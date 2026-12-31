@@ -9,10 +9,10 @@ import (
 func TestDNSShareState(t *testing.T) {
 	root, run := t.TempDir(), t.TempDir()
 	stateOK(t, "state-init", root)
-	old := strings.Replace(stateGet(t, root, settingsFile), "shared-dns: false\n", "", 1)
+	old := strings.Replace(stateGet(t, root, settingsFile), "shared-dns: true\n", "", 1)
 	statePut(t, root, settingsFile, old)
 	stateOK(t, "state-export", root, run)
-	if stateGet(t, run, "shared-dns") != "false\n" {
+	if stateGet(t, run, "shared-dns") != "true\n" {
 		t.Fatal("legacy default")
 	}
 	for _, v := range []string{"true", "false"} {

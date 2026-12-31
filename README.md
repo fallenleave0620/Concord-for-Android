@@ -1,10 +1,14 @@
 # Concord for Android
 
-原名 Concord Root · Android arm64 · 社区维护，非上游官方客户端。
+Concord for Android（原 Concord Root）是面向 Android arm64 的 KernelSU / Magisk 代理模块，基于 Rust 编写的 Concord 核心。由社区维护，与上游官方客户端及普通 Android CLI 分开发版。
+
+在 KernelSU 管理页添加 Clash / Mihomo 格式的订阅，即可合并多个来源的节点、按应用选择代理范围，并用 Smart 智能选路。管理页还可查看 DNS 接管状态、内存压力和运行日志；切换节点与策略请打开内置的 Zashboard。
+
+- **TUN（默认）**：接管 TCP 和 UDP，使用 GeoSite 与 GeoIP 分流。
+- **TProxy**：可让中国大陆 IP 提前直连，优先使用 ipset，不可用时回退到 iptables 分桶。
+- **Redir / Mixed**：前者只接管 IPv4 TCP，后者仅提供本机 HTTP / SOCKS5 代理端口。
 
 [KernelSU 更新清单](update.json) · [维护与发版指南](MAINTENANCE.md) · [构建记录](https://github.com/fallenleave0620/concord/actions/workflows/module.yml)
-
-Magisk / KernelSU 代理模块，支持 TUN、TProxy、Redir、Mixed、分应用代理和多订阅聚合。与普通 Android CLI 分开发版。
 
 [安装、配置和排障](module/README.md) · [更新记录](CHANGELOG.md) · [发布记录](https://github.com/fallenleave0620/concord/releases)
 

@@ -52,14 +52,21 @@ cn_validate() {
   ' "$2"
 }
 cn_restore() { "${tx}-restore" -w 3 -n < "$1"; }
-# Only trusted Android system paths. Probe hash:net and xt_set independently
-# for each family. No -exist, flush or swap: never adopt another owner’s set.
-cn_set_bin() {
+# Use the installed GKI module directly: KernelSU’s bin link is not always
+# visible to boot services. Do not search PATH or execute staging copies.
+cn_set_bin() (
+  mod=/data/adb/modules/ipset
+  bin=$mod/bin/ipset
+  if [ -f "$bin" ] && [ -x "$bin" ] && [ ! -L "$bin" ] &&
+     grep -qx id=ipset "$mod/module.prop" 2>/dev/null &&
+     { [ "${1:-}" = cleanup ] || { [ ! -e "$mod/disable" ] && [ ! -e "$mod/remove" ]; }; }; then
+    echo "$bin"; return 0
+  fi
   for bin in /system/bin/ipset /system/xbin/ipset /vendor/bin/ipset; do
-    if [ -x "$bin" ]; then echo "$bin"; return 0; fi
+    if [ -f "$bin" ] && [ -x "$bin" ]; then echo "$bin"; return 0; fi
   done
   return 1
-}
+)
 # Call after removing the CCORD_OUT chain. Keep ownership on busy/error so
 # cleanup can be retried. Sets vanish at reboot; never destroy by stale name.
 cn_set_cleanup() (
@@ -73,7 +80,7 @@ cn_set_cleanup() (
     suffix=${name#*_}
     case "$suffix" in ""|*[!a-f0-9-]*) return 1;; esac
     [ "${#suffix}" = 18 ] || return 1
-    bin=$(cn_set_bin) || return 1
+    bin=$(cn_set_bin cleanup) || return 1
     if ! "$bin" destroy "$name"; then
       names=$("$bin" list -name) || return 1
       if printf "%s\n" "$names" | grep -Fxq "$name"; then return 1; fi

@@ -66,6 +66,13 @@ func fetch(link, agent string) (string, *usage) {
 	return string(b), usage
 }
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "network-summary" {
+		// Read the settings once; the home page does not need a package scan.
+		d, err := networkSummary(os.Args[2])
+		need(err == nil, "网络设置读取失败")
+		fmt.Println(d.ipv6, d.sharedDNS, d.Apps.Policy, len(d.Apps.Packages))
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "ipv6-get" || os.Args[1] == "ipv6-set") {
 		need(runIPv6(os.Args[1:]) == nil, "IPv6 配置读写失败")
 		return

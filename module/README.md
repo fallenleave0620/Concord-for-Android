@@ -1,4 +1,4 @@
-# Concord for Android v1.0.3 · Android arm64 测试版
+# Concord for Android v1.0.4 · Android arm64 测试版
 
 原名 Concord Root。模块 ID 仍为 `concord_root`，请原地更新，不要先卸载。v1.0.x 同代保留配置；从 v0.x 升级请先看下方「升级与恢复」。
 
@@ -80,12 +80,12 @@ IPv6 总开关在 **更多 → 网络设置**，停服后修改，再启动。`s
 ### 系统 DNS 接管与 TProxy 兼容性
 
 - TUN / TProxy 启动时检查核心 TCP、UDP 1053 监听。IPv4 明文 DNS 走独立 OUTPUT 链转到 127.0.0.1:1053；仅匹配接管 UID，排除 127/8。Redir、Mixed 不加 DNS 规则。
-- 全应用自动处理系统代查。黑白名单默认不处理系统代查；若只有 Telegram 能用、系统解析异常，停服后在「更多 → 网络设置」打开「共享系统 DNS」（`shared-dns: true`），再启动。共享会影响绕过应用的解析，分应用下强制 redir-host 避免给它们返回 Fake-IP。应用自带 DoH、私人 DNS 和缓存不受此开关控制。
+- 全应用自动处理系统代查。黑白名单下共享系统 DNS 默认开启（缺省值为 true，已保存的 false 不会被覆盖）。停服后可在「更多 → 网络设置」关闭；关闭后系统代查可能绕过代理并导致部分网站无法访问。共享会影响绕过应用的解析，分应用下强制 redir-host 避免给它们返回 Fake-IP。应用自带 DoH、私人 DNS 和缓存不受此开关控制。
 - 针对 Ace 3V 上观察到的 UID 0 + 0xf0000/0xf0000 解析标记，仅接管带该标记的系统明文 DNS，不拦截普通 Root 上游。双栈 DNS 网络上，对检测到的系统 IPv6 解析器快速拒绝该类 53 请求，让系统改用 IPv4。IPv6-only 或识别失败时不做拒绝。网络变化后重启服务重新检测；其他系统不一定使用相同标记。
 - 运行配置拒绝显式回指本机 1053 的 DNS 上游，节点引导避免自动选择经 Proxy 的服务器。自定义节点解析仍需提供能独立直连的上游。
 - TProxy 在 addrtype 不可用时改用 lo 绕过本机；本机投递时清除模块标记位，避免 tcp_fwmark_accept 引起回包环路。更多页可查看上次失败阶段、已注册内核扩展和本轮 DNS 规则命中数。命中不等于解析成功；仅加载内核模块而没有 ipset 命令时仍回退分桶。
 
-TProxy 国内提前绕过按地址族优先使用系统 ipset（hash:net）与 xt_set；命令、内核能力或导入不可用时自动回退到 iptables 分桶。IPv6 关闭时保留国内 IPv6 绕过偏好但不下发 IPv6 接管规则。
+TProxy 国内提前绕过按地址族优先使用已启用的 IPSET LKM For GKI Devices（`/data/adb/modules/ipset/bin/ipset`），其次查找系统 ipset。使用 ipset（hash:net）与 xt_set；命令、内核能力或导入不可用时自动回退到 iptables 分桶。「更多 → 内核扩展与 DNS 状态」显示命令路径与查询结果。模块不加载 .ko；若 LKM 较晚就绪，请重启 Concord 重新选择绕过方式。IPv6 关闭时保留国内 IPv6 绕过偏好但不下发 IPv6 接管规则。
 
 默认 TUN，另有 TProxy TCP/UDP、Redir IPv4 TCP、Mixed 手动 HTTP/SOCKS5。Mixed 端口 127.0.0.1:7890 所有模式开放，无认证，仅本机可连。控制 API 127.0.0.1:9090，Zashboard 为 /ui/，密钥通过 WebUI 查看。不要同时启用 NetProxy 等透明代理。
 
@@ -135,4 +135,4 @@ KernelSU updateJson 指向 magisk-module/update.json，管理器通过 versionCo
 
 ## 验证边界
 
-已做离线单元/模拟网络、迁移、热升级、订阅和脚本语法测试。配置有效性对照 Concord v0.1.1+3 源码与结构测试；本版未操作手机，没有完成新版真机启动、上游 DNS 可达性或功耗验证。
+v1.0.3 在一加 Ace 3V 上实测：TUN 黑名单、IPv6 关闭、共享系统 DNS 开启时，国内外五站 HTTPS 对照测试通过。此结果不覆盖 UDP、换网、长时间熄屏、功耗及 v1.0.4 新增改动。

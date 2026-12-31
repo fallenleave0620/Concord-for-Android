@@ -77,6 +77,46 @@ func stateDir(path string, create bool) error {
 	return nil
 }
 
+// Read just the settings for the home page, without loading profiles or subscriptions.
+func networkSummary(root string) (diskState, error) {
+	var d diskState
+	b, err := regular(filepath.Join(root, settingsFile))
+	if err != nil {
+		return d, err
+	}
+	err = d.decodeSettings(b)
+	return d, err
+}
+
+func (d *diskState) decodeSettings(b []byte) error {
+	if !utf8.Valid(b) {
+		return badState
+	}
+	d.tuning = defaultTuning()
+	cfg := settings{Tuning: &d.tuning}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if yaml.Unmarshal(b, &d.document) != nil || !stateTree(&d.document, "") || dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || cfg.Tuning == nil || !cfg.Tuning.valid() || cfg.Bypass.IPv4 == nil || cfg.Bypass.IPv6 == nil {
+		return badState
+	}
+	d.sharedDNS = cfg.SharedDNS == nil || *cfg.SharedDNS
+	d.ipv6 = cfg.IPv6 != nil && *cfg.IPv6
+	d.tuning = *cfg.Tuning
+	d.Schema, d.Mode, d.Apps, d.Secret = 1, cfg.Mode, cfg.Apps, cfg.Controller.Secret
+	for _, enabled := range []bool{*cfg.Bypass.IPv4, *cfg.Bypass.IPv6} {
+		if enabled {
+			d.CN.Flags += "1"
+		} else {
+			d.CN.Flags += "0"
+		}
+	}
+
+	if !d.validSettings() {
+		return badState
+	}
+	return nil
+}
+
 func readState(root string) (diskState, error) {
 	return readLayout(root, settingsFile)
 }
@@ -90,8 +130,6 @@ func readLayout(root, settingsName string) (diskState, error) {
 	}
 	d.digests = make(map[string][sha256.Size]byte)
 	h := sha256.New()
-	d.tuning = defaultTuning()
-	cfg := settings{Tuning: &d.tuning}
 	for _, name := range []string{settingsName, profileFile, dbFile, slotFile} {
 		b, err := regular(filepath.Join(root, name))
 		if err != nil || !utf8.Valid(b) {
@@ -102,21 +140,8 @@ func readLayout(root, settingsName string) (diskState, error) {
 		h.Write(sum[:])
 		switch name {
 		case settingsName:
-			dec := yaml.NewDecoder(bytes.NewReader(b))
-			dec.KnownFields(true)
-			if yaml.Unmarshal(b, &d.document) != nil || !stateTree(&d.document, "") || dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || cfg.Tuning == nil || !cfg.Tuning.valid() || cfg.Bypass.IPv4 == nil || cfg.Bypass.IPv6 == nil {
-				return d, badState
-			}
-			d.sharedDNS = cfg.SharedDNS != nil && *cfg.SharedDNS
-			d.ipv6 = cfg.IPv6 != nil && *cfg.IPv6
-			d.tuning = *cfg.Tuning
-			d.Schema, d.Mode, d.Apps, d.Secret = 1, cfg.Mode, cfg.Apps, cfg.Controller.Secret
-			for _, enabled := range []bool{*cfg.Bypass.IPv4, *cfg.Bypass.IPv6} {
-				if enabled {
-					d.CN.Flags += "1"
-				} else {
-					d.CN.Flags += "0"
-				}
+			if err := d.decodeSettings(b); err != nil {
+				return d, err
 			}
 		case profileFile:
 			d.Profile = string(b)
@@ -325,6 +350,7 @@ func initState(root string) error {
 	initial.Tuning = &tune
 	initial.IPv6 = new(bool)
 	initial.SharedDNS = new(bool)
+	*initial.SharedDNS = true
 	cfg, err := yaml.Marshal(initial)
 	if err != nil {
 		return err
@@ -337,7 +363,7 @@ func initState(root string) error {
 # tuning：mode 为 inherit 跟随配置、off 关闭、gentle 温和回收、active 强保护（可能断连）。
 # limit / margin 单位 MiB，0 自动或 64–4096；固定 limit 时 margin 应小于 limit 的 1/4。订阅 Smart 的 interval 30–3600 秒，tolerance 0–2000 毫秒。
 # ipv6：默认 false，不透明接管 IPv6，Concord DNS 不返回 AAAA。系统 IPv6 仍可能直连。
-# shared-dns：默认 false。TUN/TProxy 按应用接管时，开启共享 DNS 会使用 redir-host，避免未接管应用收到假 IP。
+# shared-dns：默认 true。TUN/TProxy 按应用接管时，开启共享 DNS 会使用 redir-host，避免未接管应用收到假 IP。
 # bypass：仅在 tproxy 模式下生效。ipv4 和 ipv6 分别控制国内 IP 绕过，true 开启，false 关闭。
 `
 	if err := installOnce(filepath.Join(root, dbFile), db); err != nil {

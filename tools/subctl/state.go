@@ -46,7 +46,7 @@ func stateProfile(raw string) bool {
 	return dec.Decode(&m) == nil && m != nil && dec.Decode(new(any)) == io.EOF
 }
 
-func (s rootState) valid() bool {
+func (s rootState) validSettings() bool {
 	if s.Schema != 1 || !stateSecret.MatchString(s.Secret) {
 		return false
 	}
@@ -57,11 +57,6 @@ func (s rootState) valid() bool {
 	}
 	switch s.CN.Flags {
 	case "00", "01", "10", "11":
-	default:
-		return false
-	}
-	switch s.CN.Slot {
-	case "builtin", "a", "b":
 	default:
 		return false
 	}
@@ -83,6 +78,18 @@ func (s rootState) valid() bool {
 			return false
 		}
 		seen[pkg] = true
+	}
+	return true
+}
+
+func (s rootState) valid() bool {
+	if !s.validSettings() {
+		return false
+	}
+	switch s.CN.Slot {
+	case "builtin", "a", "b":
+	default:
+		return false
 	}
 	db := s.Subscriptions
 	if db.Items == nil || len(db.Items) > 20 || !stateProfile(s.Profile) {

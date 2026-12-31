@@ -32,7 +32,10 @@ mv "$tmp/saved-mode" "$tmp/root/runtime/mode"
 control pressure | grep -q "available"
 control tune-get | grep -q inherit
 test "$(control ipv6-get)" = false
+test "$(control network-summary)" = "false true all 0"
+control dns-share-set false
 test "$(control dns-share-get)" = false
+test "$(control network-summary)" = "false false all 0"
 control dns-share-set true
 test "$(control dns-share-get)" = true
 control net-info | grep -q "DNS 接管"

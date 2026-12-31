@@ -4,6 +4,27 @@ set -eu
 base=$PWD
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
+# Run the real path resolver against an isolated replica of the installed LKM.
+mkdir -p module/bin ksu/bin system
+sed -e "s|/data/adb/modules/ipset|$tmp/module|g" -e "s|/system/bin/ipset /system/xbin/ipset /vendor/bin/ipset|$tmp/system/ipset|" "$base/concord/scripts/rules.sh" > resolver.sh
+(
+  . ./resolver.sh
+  echo id=ipset >module/module.prop
+  touch module/bin/ipset system/ipset; chmod 755 module/bin/ipset system/ipset
+  ln -s "$tmp/module/bin/ipset" ksu/bin/ipset
+  test "$(cn_set_bin)" = "$tmp/module/bin/ipset"
+  for flag in disable remove; do
+    touch "module/$flag"
+    test "$(cn_set_bin)" = "$tmp/system/ipset"
+    test "$(cn_set_bin cleanup)" = "$tmp/module/bin/ipset"
+    rm "module/$flag"
+  done
+  chmod 644 module/bin/ipset; test "$(cn_set_bin)" = "$tmp/system/ipset"
+  chmod 755 module/bin/ipset; echo id=other >module/module.prop
+  rm system/ipset; mkdir system/ipset
+  if cn_set_bin; then exit 1; fi
+)
+echo "PASS: GKI module discovery, disabled/pending removal and system fallback"
 M=$PWD; mkdir -p internal/rules
 TPMARK=0x40000000/0x40000000
 . "$base/concord/scripts/network.sh"

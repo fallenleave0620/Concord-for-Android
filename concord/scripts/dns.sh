@@ -84,7 +84,14 @@ net_info() (
     echo "$line（未列出不代表不支持）"
     if [ -s "cn$family.ipset" ]; then echo "IPv$family 国内绕过：ipset"; elif [ -f "cn$family.undo" ]; then echo "IPv$family 国内绕过：iptables 分桶"; fi
   done
-  if cn_set_bin >/dev/null; then echo "ipset 命令：已发现"; else echo "ipset 命令：未发现，使用分桶回退"; fi
+  if tool=$(cn_set_bin); then
+    echo "ipset 命令：$tool"
+    if "$tool" list -name >/dev/null 2>&1; then
+      echo "ipset 内核接口：可查询（实际绕过方式以各地址族为准）"
+    else
+      echo "ipset 内核接口：查询失败，请检查 LKM 和权限"
+    fi
+  else echo "ipset 命令：未发现，使用分桶回退"; fi
   if [ -s tproxy.error ]; then printf "上次 TProxy 错误："; head -n 1 tproxy.error; fi
   exit 0
 )

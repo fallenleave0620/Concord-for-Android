@@ -4,7 +4,7 @@ const html=fs.readFileSync("webui/index.html","utf8")
 const tags=[],ids=new Map(),calls=[]
 function element(tag){
   return {tag,dataset:{},children:[],value:"",textContent:"",classList:{toggle(){}},
-    append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children},
+    append(...children){for(const child of children)this.children.push(...(child.tag==="fragment"?child.children:[child]))},replaceChildren(...children){this.children=children},
     getBoundingClientRect(){return {height:0}},setAttribute(k,v){this[k]=v},
     addEventListener(){},scrollIntoView(){},querySelectorAll(){return []}}
 }
@@ -16,7 +16,7 @@ for(const [,tag,attrs] of html.matchAll(/<([a-z0-9]+)\b([^>]*)>/g)){
   }
 }
 const $=id=>{assert(ids.has(id),id);return ids.get(id)}
-const document={getElementById:$,createElement:element,querySelectorAll(q){
+const document={getElementById:$,createElement:element,createDocumentFragment:()=>element("fragment"),querySelectorAll(q){
   if(q.startsWith("[data-"))return tags.filter(t=>q.slice(6,-1) in t.dataset)
   return tags.filter(t=>q.split(",").includes(t.tag))
 }}
@@ -27,7 +27,7 @@ const ksu=window.ksu={exec(cmd,options,cb){
   if(op==="ipv6-set true"||op==="ipv6-set false")ipv6=op.split(" ")[1]
   if(op===fail)return window[cb](1,"","失败")
   if(op==="dns-share-set true"||op==="dns-share-set false")share=op.split(" ")[1]
-  const output={status,"dns-share-get":share,"net-info":net,"ipv6-get":ipv6,"cn-info":"01\n4000\n1200\n2026-12-31",
+  const output={status,"network-summary":`${ipv6} ${share} deny 1`,"dns-share-get":share,"net-info":net,"ipv6-get":ipv6,"cn-info":"01\n4000\n1200\n2026-12-31",
     "tune-get":JSON.stringify({mode:"inherit",limit:0,margin:0,interval:300,tolerance:0}),
     pressure:JSON.stringify({rss:2048,peak:-1,available:4096,uptime:100,armed:3,gentle:2,active:0,eased:1,events:["压力缓解"]}),"sub-list":JSON.stringify({items,active:"1",fake:true}),metrics:"3720 2048",
     "app-labels":"org.a\t应用甲","list-apps":"deny\nold.missing\n--\norg.a 10002 user\norg.b 10002 system\nsys.low 99 system",
@@ -94,10 +94,32 @@ async function test(){
   assert($("tuneSave").disabled);await $("tuneSave").onclick();assert.equal(saves().length,1)
   assert.match($("routeInfo").textContent,/仅 IPv4/);assert($("ipv6").disabled);await toggle6(true);assert.equal(writes6().length,2)
   assert($("dnsShare").disabled);await toggleShare(true);assert.equal(writesShare().length,3)
-  const tabs=document.querySelectorAll("[data-go]");assert.equal(tabs.length,4);tabs[2].onclick();await tick()
+  assert(!calls.includes("list-apps")&&!calls.includes("app-labels"))
+  const tabs=document.querySelectorAll("[data-go]");assert.equal(tabs.length,4)
+  const frames=[];window.requestAnimationFrame=fn=>frames.push(fn)
+  const flushFrames=()=>{while(frames.length)frames.shift()()}
+  tabs[2].onclick();tabs[0].onclick();flushFrames();await tick()
+  assert(!calls.includes("list-apps"),"leaving before paint should skip enumeration")
+  tabs[2].onclick();assert(!$("appLoading").hidden);flushFrames();await tick();flushFrames();await tick()
+  delete window.requestAnimationFrame
   $("query").value="应用甲";$("query").oninput();$("selectMatches").onclick()
   assert.equal(vm.runInContext("value()",context),"deny old.missing org.a org.b")
   $("invertMatches").onclick();assert.equal(vm.runInContext("value()",context),"deny old.missing")
+  const scans=()=>calls.filter(op=>op==="list-apps").length
+  assert.equal(scans(),1)
+  tabs[0].onclick();tabs[2].onclick();await tick();assert.equal(scans(),1)
+  $("query").value=""
+  const big="deny\n--\n"+Array.from({length:1500},(_,i)=>`org.test${i} ${11000+i} user`).join("\n")
+  context.big=big;vm.runInContext("load(big);draw()",context)
+  assert.equal($("list").children.length,32)
+  const first=$("list").children[0]
+  $("list").scrollTop=800;$("list").clientHeight=400;$("list").scrollHeight=1300
+  vm.runInContext("moreRows()",context);assert.equal($("list").children.length,64)
+  $("selectMatches").onclick();assert.equal(vm.runInContext("chosen.size",context),1500)
+  assert.equal($("list").children[0],first)
+  $("invertMatches").onclick();assert.equal(vm.runInContext("chosen.size",context),0)
+  $("query").value="org.test1499";$("query").oninput();assert.equal($("list").children.length,1)
+  tabs[0].onclick()
   await vm.runInContext('tool("diagnose")',context);$("filter").value="路由";$("filter").oninput();assert.equal($("report").textContent,"路由：已检测到")
   await vm.runInContext('tool("backups")',context);assert.equal($("versions").children.length,1)
   status="Online · mixed · PID 43";await $("refresh").onclick();assert($("pause").hidden&&$("appEditor").hidden)
