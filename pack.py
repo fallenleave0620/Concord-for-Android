@@ -50,6 +50,17 @@ paths = ["action.sh", "ctl.sh", "customize.sh", "service.sh", "uninstall.sh", "s
          "webroot/index.html", "licenses/Concord-LICENSE", "licenses/Concord-THIRD_PARTY_NOTICES.md",
          "META-INF/com/google/android/update-binary", "META-INF/com/google/android/updater-script"]
 files = {n: (root/n).read_bytes() for n in paths}
+import os, subprocess, tempfile
+env = dict(os.environ, GOOS="android", GOARCH="arm64", CGO_ENABLED="0")
+with tempfile.TemporaryDirectory() as tmp:
+    exe = Path(tmp)/"subctl"
+    subprocess.run(["go","build","-mod=readonly","-trimpath","-ldflags=-s -w -buildid=","-o",str(exe),"."], cwd="subscriptions", env=env, check=True)
+    files["subctl"] = exe.read_bytes()
+    dep = subprocess.check_output(["go","list","-m","-f","{{.Dir}}","gopkg.in/yaml.v3"],cwd="subscriptions",env=env,text=True).strip()
+    for key in ("LICENSE", "NOTICE"):
+        files["licenses/yaml-"+key] = (Path(dep)/key).read_bytes()
+    go_license = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()) / "LICENSE"
+    files["licenses/Go-LICENSE"] = (go_license if go_license.is_file() else Path("/usr/share/licenses/go/LICENSE")).read_bytes()
 import ipaddress, datetime
 for family, source_name in [(4, "china.txt"), (6, "china6.txt")]:
     raw = fetch("https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/" + source_name)
@@ -72,7 +83,7 @@ out = io.BytesIO()
 with zipfile.ZipFile(out, "w") as z:
     for n,b in sorted(files.items()):
         meta = zipfile.ZipInfo(n)
-        meta.external_attr = (0o100755 if n.endswith((".sh", "/update-binary")) or n == "concord" else 0o100644) << 16
+        meta.external_attr = (0o100755 if n.endswith((".sh", "/update-binary")) or n in ("concord", "subctl") else 0o100644) << 16
         z.writestr(meta, b, zipfile.ZIP_DEFLATED)
 with zipfile.ZipFile(out) as z:
     require({n:z.read(n) for n in z.namelist()} == files, "ZIP round-trip failed")

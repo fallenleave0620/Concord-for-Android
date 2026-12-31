@@ -14,6 +14,73 @@ const $=id=>document.getElementById(id)
 const hints={tun:"双栈虚拟网卡 · TCP / UDP",tproxy:"双栈透明代理 · TCP / UDP",redir:"仅接管 IPv4 TCP",mixed:"仅手动代理 · HTTP / SOCKS5 端口 7890"}
 const validPkg=p=>/^[a-zA-Z0-9_.]+$/.test(p)
 function value(){return [kind,...[...chosen].sort()].join(" ")}
+let library={active:"",items:{}},editing=null
+const dropKeys=["DropPolicy","DropProxy","DropFilter","DropFallback"]
+const dnsKeys=["Mode","Respect","Servers","Defaults","Fallback","Direct","Range"]
+const enc=o=>btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),n=>String.fromCharCode(n)).join(""))
+function warnDNS(){
+ const fake=library.items[library.active]?.fake
+ $("warnDNS").hidden=!(mode==="tproxy"&&fake&&cnSaved&&cnSaved!=="00")
+}
+function cards(){
+ const box=$("cards");box.replaceChildren()
+ for(const [ID,item] of [["",{settings:{Name:"本地配置"}}],...Object.entries(library.items)]){
+  const card=document.createElement("section"), active=ID===library.active
+  if(active)card.className="active"
+  const add=(tag,str)=>{const el=document.createElement(tag);el.textContent=str;card.append(el);return el}
+  add("h2",item.settings.Name+(active?" · 使用中":""))
+  add("p",ID?item.host+" · "+(item.settings.Override?"DNS 覆写":item.fallback?"无 DNS · 模块默认":"遵循订阅")+" · "+new Date(item.updated).toLocaleString():"profile.yaml · 保留原有本地配置")
+  const row=add("div","");row.className="row"
+  const button=(text,fn)=>{const el=document.createElement("button");el.textContent=text;el.onclick=fn;row.append(el)}
+  if(!active)button("启用",()=>subOp("select",{ID}))
+  if(ID){button("编辑",()=>editSub(ID));button("更新",()=>subOp("update",{ID}));if(!active)button("删除",()=>{if(confirm("删除这份订阅及其覆写设置？"))subOp("delete",{ID})})}
+ }
+ warnDNS()
+}
+function closeSub(){editing=null;$("URL").value="";$("rawDNS").textContent="";$("formSub").hidden=true;$("library").hidden=$("cards").hidden=false}
+function readOpts(o){
+ $("Override").checked=!!o.Override;$("dnsFields").hidden=!o.Override
+ for(const k of dnsKeys)$(k).value=o[k]||""
+ for(const k of dropKeys)$(k).checked=!o[k]
+}
+function editSub(id){
+ editing=id;const entry=library.items[id], o=entry?.settings||{}
+ $("subTitle").textContent=id?"编辑订阅":"添加订阅";$("Name").value=o.Name||"";$("URL").value=""
+ $("remoteHost").textContent=id?entry.host+" · 地址留空则不更换":"仅 HTTPS · 最大 4 MiB"
+ $("rawDNS").hidden=true;$("seeDNS").hidden=!id;readOpts(o)
+ $("formSub").hidden=false;$("library").hidden=$("cards").hidden=true;window.scrollTo(0,0)
+}
+async function subOp(op,data){
+ if(busy)return
+ if((saved&&mode!=="mixed"&&value()!==saved)||(cnSaved&&flags()!==cnSaved)){alert("请先保存应用或绕过设置");return}
+ busy=true;buttons();$("note").textContent="正在校验订阅…"
+ try{
+   if(op==="all"){
+    let count=0,failed=[]
+    for(const [ID,item] of Object.entries(library.items)){try{await run(ctl+"sub-update "+enc({ID}));count++}catch{failed.push(item.settings.Name)}}
+    $("note").textContent=`已更新 ${count} 个`+(failed.length?"，失败："+failed.join("、"):"")
+   }else{
+    await run(ctl+"sub-"+op+" "+enc(data));$("note").textContent="已保存变更"
+   }
+   closeSub();await refresh()
+ }catch(e){$("note").textContent=e.message}finally{busy=false;buttons()}
+}
+$("addSub").onclick=()=>editSub("")
+$("cancelSub").onclick=closeSub
+$("Override").onchange=()=>$("dnsFields").hidden=!$("Override").checked
+$("resetDNS").onclick=()=>readOpts({})
+$("updateAll").onclick=()=>subOp("all")
+$("seeDNS").onclick=async()=>{
+ const raw=$("rawDNS");if(!raw.hidden){raw.hidden=true;raw.textContent="";return}
+ const id=editing;try{const data=await run(ctl+"sub-dns "+enc({ID:id}));if(id!==editing||page!=="subs")return;raw.textContent=data==="null"?"未提供 DNS，使用模块默认":JSON.stringify(JSON.parse(data),null,2);raw.hidden=false}catch(e){$("note").textContent=e.message}
+}
+$("saveSub").onclick=()=>{
+ const o={ID:editing,Name:$("Name").value.trim(),URL:$("URL").value.trim(),Override:$("Override").checked}
+ if(!o.Name||(!o.ID&&!o.URL)){alert("请填写名称和地址");return}
+ for(const k of dnsKeys)o[k]=$(k).value.trim()
+ for(const k of dropKeys)o[k]=!$(k).checked
+ subOp("save",o)
+}
 let page="home", cnSaved=""
 const tabs=[...document.querySelectorAll("[data-go]")]
 const flags=()=>Number($("cn4").checked).toString()+Number($("cn6").checked)
@@ -26,6 +93,7 @@ function showPage(next){
   for(const b of tabs)b.setAttribute("aria-current",next===b.dataset.go?"page":"false")
   for(const p of document.querySelectorAll("[data-page]"))p.hidden=p.id!==next
   $("sources").hidden=next!=="cn"
+  if(next!=="subs"){$("rawDNS").hidden=true;$("rawDNS").textContent=""}
   if(next!=="dashboard")$("token").textContent=""
   page=next;window.scrollTo(0,0)
 }
@@ -36,7 +104,7 @@ $("updateCN").onclick=()=>act("cn-update")
 showPage(page)
 function buttons(){
   const readyCN=mode==="tproxy"&&!!cnSaved
-  document.querySelectorAll("button,input").forEach(b=>b.disabled=busy)
+  document.querySelectorAll("button,input,textarea,select").forEach(b=>b.disabled=busy)
   $("applyCN").disabled=busy||!readyCN||flags()===cnSaved
   $("updateCN").disabled=busy||!readyCN||flags()!==cnSaved
   $("save").disabled=busy||saved===value()||(kind==="allow"&&!groups.some(g=>g.uid&&g.names.some(p=>chosen.has(p))))
@@ -94,6 +162,7 @@ async function refresh(){
     $("n4").textContent=`ipv4-cn-ip · ${n4} 段`;$("n6").textContent=`ipv6-cn-ip · ${n6} 段`
     $("stamp").textContent="获取时间 · "+date;$("applyCN").textContent=online?"保存并重启服务":"保存 · 下次启动生效"
   }
+  try{library=JSON.parse(await run(ctl+"sub-list"));cards()}catch{ $("note").textContent="无法读取订阅库，请检查 subctl 和数据文件" }
   if(["tun","redir","tproxy"].includes(mode)){load(await run(ctl+"list-apps"));$("save").textContent=online?"保存并重启服务":"保存 · 下次启动生效"}
 }
 async function act(a){

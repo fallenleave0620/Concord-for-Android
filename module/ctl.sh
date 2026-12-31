@@ -20,13 +20,20 @@ render() {
   read -r token < secret || return 1
   [ "${#token}" = 48 ] || return 1
   case $token in *[!0-9a-f]*) return 1;; esac
-  if grep -Eq "^(port|mixed-port|redir-port|socks-port|tproxy-port|allow-lan|bind-address|external-controller[^:]*|external-ui[^:]*|secret|tun|listeners)[[:space:]]*:|^---|^\.\.\." profile.yaml; then
+  src=profile.yaml
+  if [ -f subs.json ] || [ "${2:-}" = next ]; then
+    "$M/subctl" render ${2:-} >sub.body || return 1
+    if [ -s sub.body ]; then src=sub.body; fi
+  fi
+  if grep -Eq "^(port|mixed-port|redir-port|socks-port|tproxy-port|allow-lan|bind-address|external-controller[^:]*|external-ui[^:]*|secret|tun|listeners)[[:space:]]*:|^---|^\.\.\." "$src"; then
     echo "Remove module-owned fields from profile.yaml" >&2; return 1
   fi
   enabled=false; redir=0
   [ "$1" != tun ] || enabled=true
   [ "$1" != redir ] || redir=7892
-  cat > candidate.yaml <<EOF
+  dest=candidate.yaml
+  [ "${2:-}" != next ] || dest=sub.check.yaml
+  cat > "$dest" <<EOF
 mixed-port: 7890
 redir-port: $redir
 allow-lan: false
@@ -45,13 +52,13 @@ tun:
   dns-hijack: ["any:53"]
 EOF
   if [ "$1" = tproxy ]; then
-    cat >> candidate.yaml <<EOF
+    cat >> "$dest" <<EOF
 listeners:
   - {name: tp4, type: tproxy, listen: "127.0.0.1", port: "7893", udp: true}
   - {name: tp6, type: tproxy, listen: "::1", port: "7894", udp: true}
 EOF
   fi
-  cat profile.yaml >> candidate.yaml && "$B" -t -c "$D/candidate.yaml"
+  cat "$src" >> "$dest" && "$B" -t -c "$D/$dest"
 }
 ipt() { /system/bin/iptables -w 3 -t nat "$@"; }
 # Primary user only. Resolve package names at each start, never persist UID identity.
@@ -319,6 +326,25 @@ finish() {
   fi
   rm -f pid sockets running
 }
+sub_change() {
+  result=$("$M/subctl" "$1" "$2") || exit 1
+  if [ "$1" != delete ]; then
+    render "$mode" next >check.log 2>&1 || fail "订阅或 DNS 校验失败，未更改配置。请查看 check.log"
+  fi
+  if [ "$result" = restart ] && alive; then
+    if [ -f subs.json ]; then cp subs.json subs.old || fail backup; else echo '{"Items":{}}' >subs.old || fail backup; fi
+    mv -f subs.pending subs.json || fail save
+    finish
+    if ! (start); then
+      mv -f subs.old subs.json || fail rollback
+      (start) || fail "已还原配置，服务恢复失败，请查看日志"
+      fail "启动失败，已恢复原订阅"
+    fi
+  else
+    mv -f subs.pending subs.json || fail save
+  fi
+  echo OK
+}
 start() {
   if alive; then echo "Already running ($pid)"; return 0; fi
   [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ] || fail disabled
@@ -347,6 +373,8 @@ start() {
   echo "Running $mode ($pid)"
 }
 case "$1" in
+  sub-list) exec "$M/subctl" list;;
+  sub-dns) exec "$M/subctl" dns "$2";;
   cn-info)
     [ "$mode" = tproxy ] && cn_read || fail mode
     echo "$cnflags"
@@ -374,9 +402,10 @@ if ! mkdir lock 2>/dev/null; then
   else fail busy; fi
 fi
 echo $$ > lock/pid
-trap 'rm -f lock/pid; rmdir lock' EXIT
+trap 'rm -f sub.body sub.check.yaml subs.next subs.pending subs.old lock/pid; rmdir lock' EXIT
 trap 'exit 1' HUP INT TERM
 case "$1" in
+  sub-save|sub-update|sub-select|sub-delete) sub_change "${1#sub-}" "$2";;
   cn-update|cn-set) cn_change "$@";;
   apps)
     [ "$mode" != mixed ] && [ "$2" = "$mode" ] || fail "模式已更改，请刷新"

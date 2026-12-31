@@ -1,3 +1,9 @@
+# Concord Root v0.5.0 · arm64
+
+新增订阅页，支持导入可信 HTTPS 完整 Clash/Mihomo YAML、更新单项或全部、切换和删除。默认遵循远程 DNS，可按订阅覆写；可分别保留域名策略、节点 DNS、Fake-IP 过滤及 fallback-filter。TProxy CN 绕过与 Fake-IP 同时启用时提示。
+
+保留原本地配置。需要支持 HTTPS 的 curl。运行中切换或更新当前订阅将重启服务，失败尝试恢复。此版本为测试版。
+
 # Concord Root v0.4.0 · arm64
 
 底部导航：概览、应用、绕过、面板。仅 TProxy 显示绕过，Mixed 隐藏应用。

@@ -1,4 +1,4 @@
-# Concord Root 0.4.0 · Android arm64 测试版
+# Concord Root 0.5.0 · Android arm64 测试版
 
 自用目标：一加 Ace 3V / android14-6.1 / Magisk 或 KernelSU。未在手机上实测。
 先停用 NetProxy、其他透明代理、自启服务和 VPN，再在管理器中从本地安装 ZIP 并重启。无需刷入 recovery。模块不更改 SELinux，也不下载可执行文件。
@@ -67,3 +67,10 @@ TUN、TProxy、Redir 共用一份名单，Redir 只处理 IPv4 TCP。Mixed 不�
 数据来自 [gaoyifan/china-operator-ip](https://github.com/gaoyifan/china-operator-ip/tree/ip-lists) 的 china.txt / china6.txt。内置快照可离线使用，手动更新通过 HTTPS curl 同时拉取两份，校验地址和条目数后切换，失败保留旧规则。手动更新的快照优先于包内数据。
 需要相应的 iptables-restore、ip6tables-restore 支持 -n 和 goto；不依赖 ipset。保存开关或更新已启用的规则会重启运行中的服务；停止时保存供下次启动。
 命令：`sh /data/adb/modules/concord_root/ctl.sh cn-info` 查看开关、条数与 UTC 获取时间。`cn-set 10` 仅 IPv4，`01` 仅 IPv6，`11` 全开，`00` 全关；`cn-update` 更新双栈数据。
+
+## 订阅与 DNS
+
+KernelSU → 订阅 → 添加订阅。只接受可信 HTTPS 完整 YAML（最大 4 MiB，最多 20 份），需要 curl。保存后点启用；未运行时下次启动生效。更新按钮重新下载，全部更新逐份执行，不设置定时器。编辑时地址留空保留原链接。删除前切换其他配置。选择本地配置恢复原 profile.yaml。
+原文、链接和覆写保存在 Root 私有目录的 subs.json，未加密，请勿分享配置、日志和截图。模块使用独立助手 subctl 处理 YAML；原始配置不会作为命令执行。仅导入节点、策略组、规则、提供者、hosts、sniffer、DNS 等业务字段。端口、面板、密钥和 TUN 由模块控制，远程脚本、监听和外部 UI 不导入。仅支持 HTTPS 或 inline 提供者，缓存路径由模块分配。订阅仍会决定流量及解析去向，不是安全沙箱。
+DNS 覆写默认关闭，保留原字段（监听固定 127.0.0.1:1053），无 DNS 时默认 redir-host + 223.5.5.5 / 119.29.29.29。开启会启用 DNS，留空的字段沿用订阅。取消保留会移除对应策略。respect-rules 要求节点 DNS；不合法配置会拒绝应用。不会修改 Android 私人 DNS。Fake-IP 可能无法匹配真实 IP 绕过规则。
+打包另需 Go 1.27.5 和锁定的 gopkg.in/yaml.v3。

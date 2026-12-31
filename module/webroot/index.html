@@ -10,9 +10,10 @@ input[type=search]{width:100%;padding:13px 17px;border-radius:28px;border:0;back
 main{padding-bottom:calc(104px + env(safe-area-inset-bottom))}nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--line);padding:9px 8px calc(9px + env(safe-area-inset-bottom));z-index:3}
 nav button{flex:1;max-width:150px;background:transparent;color:var(--sub);font-size:12px;padding:0}nav svg{display:block;width:60px;height:32px;margin:0 auto 4px;padding:5px;border-radius:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}nav [aria-current=page]{color:var(--accent)}nav [aria-current=page] svg{background:var(--tint)}
 #cn label span{font-weight:600}#cn small{font-weight:400}#cn button{width:100%;margin-top:10px}#cn input{width:46px;height:28px;appearance:none;border:2px solid var(--sub);background:var(--soft);border-radius:24px;padding:4px;margin:0}#cn input:checked{background:var(--accent);border-color:var(--accent)}#cn input:before{content:"";display:block;background:var(--sub);width:16px;height:16px;border-radius:50%}#cn input:checked:before{background:var(--on);transform:translateX(18px)}
+#subs input:not([type=checkbox]),#subs textarea,#subs select{min-width:0;width:61%;padding:11px 10px;border:1px solid var(--line);border-radius:14px;color:var(--text);background:var(--soft);font:inherit;font-size:14px}#subs label{justify-content:space-between;padding:8px 0;font-size:14px}#subs .row{flex-wrap:wrap}#subs .row button{flex:1 0 58px;padding:0 7px}#subs h2,#subs p,#rawDNS{overflow-wrap:anywhere}#subs pre{white-space:pre-wrap;background:var(--soft);padding:12px;border-radius:14px;font-size:12px}#subs .active{background:var(--tint)}#warnDNS{color:var(--accent);font-weight:600}nav svg{max-width:100%}#note:not(:empty){position:sticky;top:6px;z-index:2}
 </style><body><main>
 <header><h1>Concord Root</h1><button id="refresh">↻ 刷新</button></header>
-<div id="note" role="status"></div><div id="home" data-page><section id="hero"><small><i id="light"></i>核心服务　·　<span id="detail">Android arm64</span></small><strong id="state">正在连接…</strong><div class="row"><button class="primary" id="power">启动</button><button id="restart">重启</button></div></section>
+<div id="note" role="status"></div><p hidden id="warnDNS">当前订阅使用 Fake-IP，虚拟地址可能不命中 TProxy 中国大陆 IP 绕过规则。</p><div id="home" data-page><section id="hero"><small><i id="light"></i>核心服务　·　<span id="detail">Android arm64</span></small><strong id="state">正在连接…</strong><div class="row"><button class="primary" id="power">启动</button><button id="restart">重启</button></div></section>
 <section><h2>接管方式</h2><div class="row segments" id="modes"><button data-mode="tun">TUN</button><button data-mode="tproxy">TProxy</button><button data-mode="redir">Redir</button><button data-mode="mixed">Mixed</button></div><p id="hint"></p></section>
 </div><section data-page id="apps" hidden><h2>分应用代理</h2><div class="row segments" id="types"><button data-type="all">全部</button><button data-type="deny">黑名单</button><button data-type="allow">白名单</button></div><p id="help"></p>
 <div id="editor" hidden><input type="search" id="query" aria-label="搜索包名或 UID" placeholder="搜索包名或 UID"><div class="row bar"><small id="count"></small><button id="selected" aria-pressed="false">只看已选</button><button id="clear">清空</button></div><div id="list"></div></div>
@@ -23,5 +24,29 @@ nav button{flex:1;max-width:150px;background:transparent;color:var(--sub);font-s
 <label><span>IPv6 直连<small id="n6"></small></span><input type="checkbox" role="switch" id="cn6"></label>
 <button class="primary" id="applyCN">保存设置</button></section>
 <section id="sources" hidden><h2>规则库</h2><p>gaoyifan / china-operator-ip<br><span id="stamp"></span></p><button id="updateCN">更新双栈规则</button><p>从 GitHub 下载两份列表。更新失败保留原规则，已启用时会重启服务。</p></section>
+<div id="subs" data-page hidden>
+<section id="library"><h2>我的订阅</h2><p>导入可信的完整 Clash / Mihomo YAML，不是仅节点链接。新订阅保存后手动启用。</p><div class="row"><button class="primary" id="addSub">＋ 添加订阅</button><button id="updateAll">全部更新</button></div></section>
+<div id="cards"></div>
+<section id="formSub" hidden><h2 id="subTitle">添加订阅</h2>
+<label>名称<input id="Name" maxlength="48" autocomplete="off" placeholder="例如：常用"></label>
+<label>地址<input type="password" id="URL" autocomplete="off" placeholder="https://…"></label><p id="remoteHost"></p>
+<label>DNS 覆写<input type="checkbox" role="switch" id="Override"></label>
+<p>关闭时遵循订阅。无 DNS 段时使用模块默认值。监听固定在 127.0.0.1:1053。</p>
+<div id="dnsFields" hidden><p>开启时启用 DNS。留空跟随订阅，多地址用换行分隔。</p>
+<label>增强模式<select id="Mode"><option value="">遵循订阅</option><option>redir-host</option><option>fake-ip</option></select></label>
+<label>遵循路由规则<select id="Respect"><option value="">遵循订阅</option><option value="true">开启</option><option value="false">关闭</option></select></label>
+<label>主要 DNS<textarea id="Servers" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>默认 DNS<textarea id="Defaults" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>备用 DNS<textarea id="Fallback" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>直连 DNS<textarea id="Direct" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>Fake-IP IPv4 范围<textarea id="Range" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>保留域名解析策略<input type="checkbox" id="DropPolicy"></label>
+<label>保留节点专用 DNS 及策略<input type="checkbox" id="DropProxy"></label>
+<label>保留 Fake-IP 过滤规则和模式<input type="checkbox" id="DropFilter"></label>
+<label>保留备用 DNS 过滤规则<input type="checkbox" id="DropFallback"></label>
+<p>若启用遵循路由规则，请保留有效节点 DNS。取消保留会移除对应字段。</p><button id="resetDNS">恢复订阅默认</button></div>
+<button id="seeDNS">查看原始 DNS</button><pre id="rawDNS" hidden></pre>
+<p>修改使用中的订阅会重启服务。地址仅保存在 Root 私有目录。安全起见只导入可信来源。</p>
+<div class="row"><button id="cancelSub">取消</button><button id="saveSub" class="primary">保存</button></div></section></div>
 <section data-page hidden id="dashboard"><h2>Zashboard</h2><p>127.0.0.1:9090/ui/　·　Mixed :7890</p><div class="row"><button id="panel">打开面板 ↗</button><button id="key">查看密钥</button></div><code id="token"></code></section>
-<footer>Concord Root　·　v0.4.0</footer></main><nav aria-label="主导航"><button data-go="home" ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>概览</button><button data-go="apps" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>应用</button><button data-go="cn" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V10l6-6M6 4h5v5M5 16h10l5-5M15 11h5v5"/></svg>绕过</button><button data-go="dashboard" ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v14H3zM3 9h18M9 9v9M9 21h6"/></svg>面板</button></nav><script src="control.js"></script></body></html>
+<footer>Concord Root　·　v0.5.0</footer></main><nav aria-label="主导航"><button data-go="home" ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>概览</button><button data-go="subs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6"/></svg>订阅</button><button data-go="apps" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>应用</button><button data-go="cn" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V10l6-6M6 4h5v5M5 16h10l5-5M15 11h5v5"/></svg>绕过</button><button data-go="dashboard" ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v14H3zM3 9h18M9 9v9M9 21h6"/></svg>面板</button></nav><script src="control.js"></script></body></html>

@@ -15,6 +15,7 @@ if [ ! -s "$D/secret" ]; then
 fi
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/concord" 0 0 0755
+set_perm "$MODPATH/subctl" 0 0 0755
 for s in "$MODPATH"/*.sh; do set_perm "$s" 0 0 0755; done
 ui_print "- Profile: $D/profile.yaml (preserved on upgrade)"
 ui_print "- Reboot, then use Action / WebUI"
