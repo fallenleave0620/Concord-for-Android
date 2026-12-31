@@ -22,7 +22,9 @@ render() {
   case $token in *[!0-9a-f]*) return 1;; esac
   src=profile.yaml
   if [ -f subs.json ] || [ "${2:-}" = next ]; then
-    "$M/subctl" render ${2:-} >sub.body || return 1
+    which_db=
+    [ "${2:-}" != next ] || which_db=next
+    "$M/subctl" render $which_db >sub.body || return 1
     if [ -s sub.body ]; then src=sub.body; fi
   fi
   if grep -Eq "^(port|mixed-port|redir-port|socks-port|tproxy-port|allow-lan|bind-address|external-controller[^:]*|external-ui[^:]*|secret|tun|listeners)[[:space:]]*:|^---|^\.\.\." "$src"; then
@@ -32,7 +34,7 @@ render() {
   [ "$1" != tun ] || enabled=true
   [ "$1" != redir ] || redir=7892
   dest=candidate.yaml
-  [ "${2:-}" != next ] || dest=sub.check.yaml
+  [ -z "${2:-}" ] || dest=sub.check.yaml
   cat > "$dest" <<EOF
 mixed-port: 7890
 redir-port: $redir
@@ -328,9 +330,7 @@ finish() {
 }
 sub_change() {
   result=$("$M/subctl" "$1" "$2") || exit 1
-  if [ "$1" != delete ]; then
-    render "$mode" next >check.log 2>&1 || fail "订阅或 DNS 校验失败，未更改配置。请查看 check.log"
-  fi
+  render "$mode" next >check.log 2>&1 || fail "订阅或 DNS 校验失败，未更改配置。请查看 check.log"
   if [ "$result" = restart ] && alive; then
     if [ -f subs.json ]; then cp subs.json subs.old || fail backup; else echo '{"Items":{}}' >subs.old || fail backup; fi
     mv -f subs.pending subs.json || fail save
@@ -372,6 +372,75 @@ start() {
   nohup /system/bin/sh "$M/ctl.sh" watch "$pid" </dev/null >>boot.log 2>&1 &
   echo "Running $mode ($pid)"
 }
+# Same-ID, userspace-only upgrade. Leave promotion of modules_update and all
+# manager flags to the root manager. Both versions must use the v0.5+ PID,
+# lock and routing-state conventions.
+hot_upgrade() {
+  live=/data/adb/modules/concord_root
+  live_id=$(stat -c %d:%i "$live") && stage_id=$(stat -c %d:%i "$M") || fail "Unknown install layout"
+  [ "$M" = /data/adb/modules_update/concord_root ] &&
+    [ "$(readlink -f "$live")" = "$live" ] &&
+    [ "$(readlink -f "$M")" = "$M" ] &&
+    [ "$stage_id" != "$live_id" ] || fail "Not an isolated update"
+  for dir in "$M" "$live"; do
+    [ -f "$dir/skip_mount" ] && [ ! -e "$dir/remove" ] && [ ! -e "$dir/disable" ] &&
+      grep -qx id=concord_root "$dir/module.prop" || fail "Not an active userspace module"
+  done
+  oldcode=$(sed -n "s/^versionCode=//p" "$live/module.prop")
+  newcode=$(sed -n "s/^versionCode=//p" "$M/module.prop")
+  [ "$oldcode" -ge 500 ] && [ "$newcode" -ge "$oldcode" ] || fail "Incompatible version"
+  hotfiles="concord subctl ui cn webroot config.yaml licenses Zashboard.source root-tun.patch README.md action.sh service.sh uninstall.sh ctl.sh module.prop"
+  for item in $hotfiles; do
+    [ -e "$live/$item" ] && [ ! -L "$live/$item" ] &&
+      [ -e "$M/$item" ] && [ ! -L "$M/$item" ] || fail "Incompatible layout: $item"
+  done
+  for item in concord subctl ctl.sh; do [ -x "$M/$item" ] || fail "$item not executable"; done
+  [ -s "$M/webroot/index.html" ] && [ -s "$M/ui/index.html" ] || fail "Missing UI"
+  stage=$M; M=$live; B=$M/concord; was_online=0
+  [ ! -L "$live/.concord-hot" ] || fail "Unsafe live directory"
+  if alive; then was_online=1
+  elif [ -e running ] || [ -e pid ]; then fail "Ambiguous service state"; fi
+  # Copy first: ENOSPC or a bad profile must not interrupt a working service.
+  tmp=$live/.concord-hot
+  mkdir "$tmp" || fail "Live directory unavailable or earlier recovery pending"
+  resume_old=0; starting=0
+  trap hot_rollback EXIT
+  mkdir "$tmp/next" "$tmp/old" || exit 1
+  for item in $hotfiles; do cp -Rp "$stage/$item" "$tmp/next/" || exit 1; done
+  ( trap - EXIT; M=$tmp/next; B=$M/concord; render "$mode" hot ) >check.log 2>&1 || fail "New build failed preflight"
+  if [ "$was_online" = 1 ]; then
+    resume_old=1; finish
+    kill -0 "$pid" 2>/dev/null && fail "Core still stopping"
+  fi
+  for item in $hotfiles; do
+    mv "$live/$item" "$tmp/old/" && mv "$tmp/next/$item" "$live/" || exit 1
+  done
+  if [ "$was_online" = 1 ]; then
+    starting=1
+    (trap - EXIT; start) && alive || fail "New core failed to start"
+  fi
+  trap unlock EXIT
+  rm -rf "$tmp"
+  echo "Hot upgrade OK (previous running state preserved)"
+}
+hot_rollback() {
+  trap - EXIT
+  trap "" HUP INT TERM
+  if [ "$starting" = 1 ]; then finish; fi
+  bad=0
+  for item in $hotfiles; do
+    if [ -e "$tmp/old/$item" ]; then
+      if [ -e "$live/$item" ]; then mv "$live/$item" "$tmp/next/" || { bad=1; continue; }; fi
+      mv "$tmp/old/$item" "$live/" || bad=1
+    fi
+  done
+  if [ "$bad" = 0 ]; then
+    rm -rf "$tmp"
+    if [ "${resume_old:-0}" = 1 ]; then (start) || echo "Recovery failed, see logs"; fi
+  else echo "Recovery incomplete; reboot required"; fi
+  unlock
+  exit 1
+}
 case "$1" in
   sub-list) exec "$M/subctl" list;;
   sub-dns) exec "$M/subctl" dns "$2";;
@@ -402,9 +471,11 @@ if ! mkdir lock 2>/dev/null; then
   else fail busy; fi
 fi
 echo $$ > lock/pid
-trap 'rm -f sub.body sub.check.yaml subs.next subs.pending subs.old lock/pid; rmdir lock' EXIT
+unlock() { rm -f sub.body sub.check.yaml subs.next subs.pending subs.old lock/pid; rmdir lock; }
+trap unlock EXIT
 trap 'exit 1' HUP INT TERM
 case "$1" in
+  hot-upgrade) hot_upgrade;;
   sub-save|sub-update|sub-select|sub-delete) sub_change "${1#sub-}" "$2";;
   cn-update|cn-set) cn_change "$@";;
   apps)

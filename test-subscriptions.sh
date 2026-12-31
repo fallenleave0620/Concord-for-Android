@@ -13,7 +13,7 @@ alive(){ return 1; }
 printf '%s\n' '#!/bin/sh' 'read -r arg; test "$arg" = "url = \"https://example.invalid/abc\"" || exit 1' 'cat input' >curl
 chmod +x curl; export PATH="$d:$PATH"
 change(){ sub_change "$1" "$(printf %s "$2" | base64 | tr -d "\n")"; }
-printf "%s\n" "proxies: []" "rules: [MATCH]" "dns: {nameserver: [10.0.0.1]}" >input
+printf "%s\n" "proxies: [{name: HK01, type: socks5, server: hk.example, port: 443}]" "rules: [MATCH]" "dns: {nameserver: [10.0.0.1]}" >input
 change save '{"Name":"A","URL":"https://example.invalid/abc"}'
 id=$(jq -r ".Items|keys[0]" subs.json)
 req=$(printf '{"ID":"%s"}' "$id")
@@ -25,7 +25,7 @@ change save "$(printf '{"ID":"%s","Name":"A"}' "$id")";render tun;grep -q 10.0.0
 cp subs.json before;echo broken >input
 if (change update "$req");then exit 3;fi;cmp before subs.json
 alive(){ return 0; };finish(){ :; };start(){ cmp -s before subs.json; }
-if (change select '{"ID":""}');then exit 4;fi;cmp before subs.json
-alive(){ return 1; };change select '{"ID":""}';change delete "$req";render mixed
+if (change delete "$req");then exit 4;fi;cmp before subs.json
+alive(){ return 1; };change delete "$req";render mixed
 grep -q 223.5.5.5 candidate.yaml
 echo "PASS: offline import, select, refresh, reset, reject, rollback, delete"

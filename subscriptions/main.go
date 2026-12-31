@@ -66,11 +66,10 @@ func main() {
 		path = "subs.next"
 	}
 	db := load(path)
+	db.primary()
 	if op == "render" {
-		if db.Active != "" {
-			p, ok := db.Items[db.Active]
-			need(ok, "缺少订阅")
-			fmt.Print(compose(p, db.Active))
+		if len(db.Items) > 0 {
+			fmt.Print(aggregate(db))
 		}
 		return
 	}
@@ -82,7 +81,7 @@ func main() {
 			o.URL = ""
 			items[id] = map[string]any{"settings": o, "host": u.Hostname(), "updated": p.Updated, "fake": fake(p), "fallback": originalDNS(p) == nil}
 		}
-		output(map[string]any{"active": db.Active, "items": items})
+		output(map[string]any{"fake": db.Active != "" && fake(db.Items[db.Active]), "active": db.Active, "items": items})
 		return
 	}
 	need(len(os.Args) == 3, "缺少参数")
@@ -95,16 +94,17 @@ func main() {
 	id := req.ID
 	p, exists := db.Items[id]
 	need(exists || id == "", "订阅不存在")
-	old := db.Active
+
 	switch op {
 	case "dns":
 		need(exists, "订阅不存在")
 		output(originalDNS(p))
 		return
 	case "select":
+		need(exists, "请选择 DNS 来源")
 		db.Active = id
 	case "delete":
-		need(exists && id != old, "请先切换至其他配置")
+		need(exists, "订阅不存在")
 		delete(db.Items, id)
 	case "save", "update":
 		if op == "save" {
@@ -133,18 +133,10 @@ func main() {
 	default:
 		need(false, "未知操作")
 	}
-	// Validate the edited profile even when inactive, before restarting anything.
-	check := db
-	if op == "update" || op == "save" {
-		check.Active = id
-	}
-	write("subs.next", check)
+	db.primary()
+	write("subs.next", db)
 	write("subs.pending", db)
-	if old != db.Active || id == old {
-		fmt.Println("restart")
-	} else {
-		fmt.Println("store")
-	}
+	fmt.Println("restart")
 }
 func write(path string, v DB) {
 	b, e := json.Marshal(v)

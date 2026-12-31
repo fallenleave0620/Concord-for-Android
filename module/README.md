@@ -1,7 +1,7 @@
-# Concord Root 0.5.0 · Android arm64 测试版
+# Concord Root 0.6.0 · Android arm64 测试版
 
 自用目标：一加 Ace 3V / android14-6.1 / Magisk 或 KernelSU。未在手机上实测。
-先停用 NetProxy、其他透明代理、自启服务和 VPN，再在管理器中从本地安装 ZIP 并重启。无需刷入 recovery。模块不更改 SELinux，也不下载可执行文件。
+先停用 NetProxy、其他透明代理、自启服务和 VPN，再在管理器中从本地安装 ZIP，首次安装需重启。无需刷入 recovery。模块不更改 SELinux，也不下载可执行文件。
 
 ## 启动与面板
 
@@ -27,7 +27,7 @@ stop 只停止本次运行。永久关闭请在管理器停用模块并重启。
 ## 配置与订阅
 
 修改 /data/adb/concord-root/profile.yaml，不要编辑自动生成的 candidate.yaml 或 home/config.yaml。使用可信来源，核心以 root 运行。
-直接编辑 proxies 和 PROXY 组，或取消 proxy-providers 到 interval 的注释以及 use 行的注释，换成自己的 Clash 订阅 URL。保留缩进。运行 check、restart；在面板 PROXY 组选择节点，默认首项 DIRECT。
+没有远程订阅时，直接编辑 proxies 和 Proxy 组，或取消 proxy-providers 到 interval 的注释以及 use 行的注释，换成自己的 Clash 订阅 URL。保留缩进。运行 check、restart；在面板 Proxy 组选择节点，默认首项 DIRECT。
 只合并订阅的节点、代理组、规则等，勿覆盖模块管理的监听端口、控制器、secret、external-ui、tun 等字段。provider 缓存相对 home 目录。默认 DNS 使用 223.5.5.5 与 119.29.29.29（明文，可改）。
 
 ## 模式与边界
@@ -68,9 +68,16 @@ TUN、TProxy、Redir 共用一份名单，Redir 只处理 IPv4 TCP。Mixed 不�
 需要相应的 iptables-restore、ip6tables-restore 支持 -n 和 goto；不依赖 ipset。保存开关或更新已启用的规则会重启运行中的服务；停止时保存供下次启动。
 命令：`sh /data/adb/modules/concord_root/ctl.sh cn-info` 查看开关、条数与 UTC 获取时间。`cn-set 10` 仅 IPv4，`01` 仅 IPv6，`11` 全开，`00` 全关；`cn-update` 更新双栈数据。
 
-## 订阅与 DNS
+## 模块热升级
 
-KernelSU → 订阅 → 添加订阅。只接受可信 HTTPS 完整 YAML（最大 4 MiB，最多 20 份），需要 curl。保存后点启用；未运行时下次启动生效。更新按钮重新下载，全部更新逐份执行，不设置定时器。编辑时地址留空保留原链接。删除前切换其他配置。选择本地配置恢复原 profile.yaml。
-原文、链接和覆写保存在 Root 私有目录的 subs.json，未加密，请勿分享配置、日志和截图。模块使用独立助手 subctl 处理 YAML；原始配置不会作为命令执行。仅导入节点、策略组、规则、提供者、hosts、sniffer、DNS 等业务字段。端口、面板、密钥和 TUN 由模块控制，远程脚本、监听和外部 UI 不导入。仅支持 HTTPS 或 inline 提供者，缓存路径由模块分配。订阅仍会决定流量及解析去向，不是安全沙箱。
-DNS 覆写默认关闭，保留原字段（监听固定 127.0.0.1:1053），无 DNS 时默认 redir-host + 223.5.5.5 / 119.29.29.29。开启会启用 DNS，留空的字段沿用订阅。取消保留会移除对应策略。respect-rules 要求节点 DNS；不合法配置会拒绝应用。不会修改 Android 私人 DNS。Fake-IP 可能无法匹配真实 IP 绕过规则。
+从 v0.5.0 及以上相同 ID、非降级、已启用模块升级时，若管理器提供标准且独立的 modules_update 暂存路径，会预检、备份并替换模块运行文件。原本运行的核心短暂停启，断开已有连接；原本停止则保持停止。配置与订阅目录不替换。失败尝试还原原文件与服务。
+安装输出 Updated live 后关闭再打开 WebUI。管理器可能仍显示待重启，模块不会伪造已完成的管理器状态。首次安装、旧版不兼容、非标准路径、权限不足或预检失败时查看 /data/adb/concord-root/upgrade.log 与 check.log；配置有误应修复后再重试。
+
+## 订阅聚合和 DNS
+
+只导入可信的完整 HTTPS Clash YAML（每份 4 MiB，最多 20 份，聚合后小于 16 MiB），需 curl。保存、编辑、更新、删除均重新生成配置，运行中会重启服务。全部更新依次进行。单份失败不会提交该次变更。删除最后一份后恢复本地 profile.yaml。
+所有已存订阅自动合并，包括旧版不在使用的订阅。只使用节点、代理提供者和 DNS 相关信息（含 hosts、规则提供者），不沿用机场的规则与分组。常用局域网直连，其他请求 MATCH,Proxy；已有 TProxy CN 绕过和应用分流更先执行。原始链接、覆写和 YAML 在 Root 私有 subs.json 中明文保存，勿分享。
+在 Zashboard 选择 Proxy 下的地区或 DIRECT。按节点名称、旗帜和常见代码归入香港、台湾、日本、美国、新加坡或其他地区；不按 IP 定位。地区用 smart，可在面板固定一个节点。静态空地区省略；动态提供者加载前无法确定是否为空，空组使用 REJECT 而非直连。不能解析的节点仍受 Concord 自身限制。
+每份订阅独立保存 DNS 覆写，默认关闭。主来源决定全局 DNS、Fake-IP 模式、冲突项；原活动订阅优先，否则最早保存的优先。合并有序域名策略、hosts 和相同列表模式的 Fake-IP 过滤（rule 模式只保留主来源）。可见节点域名按来源使用 proxy-server-nameserver 或 nameserver；已命中的优先策略优先。同一域名无法按节点区分。运行期间动态获取的 provider 节点无法预知域名，使用合并后的策略和全局回退。
+监听固定 127.0.0.1:1053。无 DNS 段时采用模块默认。引用原机场组的 dialer-proxy 等特殊链式配置可能无法聚合，需调整。不会修改系统私人 DNS。
 打包另需 Go 1.27.5 和锁定的 gopkg.in/yaml.v3。

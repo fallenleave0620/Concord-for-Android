@@ -19,21 +19,36 @@ const dropKeys=["DropPolicy","DropProxy","DropFilter","DropFallback"]
 const dnsKeys=["Mode","Respect","Servers","Defaults","Fallback","Direct","Range"]
 const enc=o=>btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),n=>String.fromCharCode(n)).join(""))
 function warnDNS(){
- const fake=library.items[library.active]?.fake
+ const fake=library.fake
  $("warnDNS").hidden=!(mode==="tproxy"&&fake&&cnSaved&&cnSaved!=="00")
 }
 function cards(){
  const box=$("cards");box.replaceChildren()
- for(const [ID,item] of [["",{settings:{Name:"本地配置"}}],...Object.entries(library.items)]){
-  const card=document.createElement("section"), active=ID===library.active
-  if(active)card.className="active"
+ const entries=Object.entries(library.items)
+ $("subCount").textContent=entries.length?`已合并 ${entries.length} 份订阅` : "当前使用本地配置"
+ $("groupInfo").hidden=$("openGroups").hidden=!entries.length
+ $("updateAll").hidden=!entries.length
+ for(const [ID,item] of entries){
+  const card=document.createElement("section"), primary=ID===library.active
+  box.append(card)
+  if(primary)card.className="active"
   const add=(tag,str)=>{const el=document.createElement(tag);el.textContent=str;card.append(el);return el}
-  add("h2",item.settings.Name+(active?" · 使用中":""))
-  add("p",ID?item.host+" · "+(item.settings.Override?"DNS 覆写":item.fallback?"无 DNS · 模块默认":"遵循订阅")+" · "+new Date(item.updated).toLocaleString():"profile.yaml · 保留原有本地配置")
+  add("h2",item.settings.Name)
+  add("small",(primary?"DNS 主来源 · ":"")+(item.settings.Override?"已开启 DNS 覆写":item.fallback?"无 DNS · 模块默认":"遵循订阅 DNS"))
+  add("p",item.host+" · "+new Date(item.updated).toLocaleString())
   const row=add("div","");row.className="row"
   const button=(text,fn)=>{const el=document.createElement("button");el.textContent=text;el.onclick=fn;row.append(el)}
-  if(!active)button("启用",()=>subOp("select",{ID}))
-  if(ID){button("编辑",()=>editSub(ID));button("更新",()=>subOp("update",{ID}));if(!active)button("删除",()=>{if(confirm("删除这份订阅及其覆写设置？"))subOp("delete",{ID})})}
+  button("编辑",()=>editSub(ID))
+  button("更新",()=>subOp("update",{ID}))
+  button("删除",()=>{
+   const after=entries.length===1?"将恢复本地配置。":primary?"下一份订阅将成为 DNS 主来源。":""
+   if(confirm(`删除「${item.settings.Name}」及其覆写设置？${after}`))subOp("delete",{ID})
+  })
+  if(!primary){
+   const choose=add("button","设为 DNS 主来源")
+   choose.className="chooseDNS"
+   choose.onclick=()=>subOp("select",{ID})
+  }
  }
  warnDNS()
 }
@@ -60,11 +75,12 @@ async function subOp(op,data){
     for(const [ID,item] of Object.entries(library.items)){try{await run(ctl+"sub-update "+enc({ID}));count++}catch{failed.push(item.settings.Name)}}
     $("note").textContent=`已更新 ${count} 个`+(failed.length?"，失败："+failed.join("、"):"")
    }else{
-    await run(ctl+"sub-"+op+" "+enc(data));$("note").textContent="已保存变更"
+    await run(ctl+"sub-"+op+" "+enc(data));$("note").textContent=op==="select"?"已更新 DNS 主来源，全部节点仍可用":"已保存变更"
    }
    closeSub();await refresh()
  }catch(e){$("note").textContent=e.message}finally{busy=false;buttons()}
 }
+$("openGroups").onclick=()=>act("panel")
 $("addSub").onclick=()=>editSub("")
 $("cancelSub").onclick=closeSub
 $("Override").onchange=()=>$("dnsFields").hidden=!$("Override").checked
@@ -108,7 +124,7 @@ function buttons(){
   $("applyCN").disabled=busy||!readyCN||flags()===cnSaved
   $("updateCN").disabled=busy||!readyCN||flags()!==cnSaved
   $("save").disabled=busy||saved===value()||(kind==="allow"&&!groups.some(g=>g.uid&&g.names.some(p=>chosen.has(p))))
-  $("panel").disabled=$("restart").disabled=busy||!online
+  $("openGroups").disabled=$("panel").disabled=$("restart").disabled=busy||!online
   $("power").disabled=busy||!mode
 }
 function draw(){

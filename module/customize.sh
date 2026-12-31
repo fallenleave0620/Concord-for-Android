@@ -18,4 +18,14 @@ set_perm "$MODPATH/concord" 0 0 0755
 set_perm "$MODPATH/subctl" 0 0 0755
 for s in "$MODPATH"/*.sh; do set_perm "$s" 0 0 0755; done
 ui_print "- Profile: $D/profile.yaml (preserved on upgrade)"
-ui_print "- Reboot, then use Action / WebUI"
+# Only touch a previous live module when the manager installs into a separate staging tree.
+if { [ "${BOOTMODE:-false}" = true ] || [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ]; } &&
+   [ -x /data/adb/modules/concord_root/ctl.sh ]; then
+  if /system/bin/sh "$MODPATH/ctl.sh" hot-upgrade >>"$D/upgrade.log" 2>&1; then
+    ui_print "- Updated live. Reopen WebUI; no device reboot needed for this session."
+  else
+    ui_print "- Hot upgrade unavailable. Check $D/upgrade.log and check.log; reboot for staged version."
+  fi
+else
+  ui_print "- First install or offline installation: reboot to activate."
+fi

@@ -1,3 +1,9 @@
+# Concord Root v0.6.0 · arm64
+
+同 ID 从 v0.5.0 起可尝试热升级。运行中会短暂停启核心，停止状态不自动启动。安装提示 Updated live 时重新打开 WebUI 即可；首次安装或无法安全替换时按提示重启。
+重要：所有已保存的远程订阅（含之前未启用的）都会参与聚合，升级前请移除不可信或不再使用的来源。原机场分组与分流规则不再生效，常用内网直连，其他默认走 Proxy。
+Proxy 为 select，包含香港、台湾、日本、美国、新加坡、其他地区的 smart 组及 DIRECT。保留每个订阅独立 DNS 覆写，原活动订阅优先作为 DNS 主来源。无订阅才使用本地配置。
+
 # Concord Root v0.5.0 · arm64
 
 新增订阅页，支持导入可信 HTTPS 完整 Clash/Mihomo YAML、更新单项或全部、切换和删除。默认遵循远程 DNS，可按订阅覆写；可分别保留域名策略、节点 DNS、Fake-IP 过滤及 fallback-filter。TProxy CN 绕过与 Fake-IP 同时启用时提示。
