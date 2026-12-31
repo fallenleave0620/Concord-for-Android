@@ -204,7 +204,7 @@ async function act(a){
   busy=true;buttons();$("note").textContent="处理中…"
   try {
     if(a==="key"){
-      const t=$("token");t.textContent=t.textContent?"":await run("cat /data/adb/concord-root/secret");setTimeout(()=>t.textContent="",20000);$("note").textContent="";return
+      const t=$("token");t.textContent=t.textContent?"":await run(ctl+"key");setTimeout(()=>t.textContent="",20000);$("note").textContent="";return
     }
     if(a==="panel"){await run(ctl+a);$("note").textContent="";return}
     if(a==="cn-set"||a==="cn-update"){

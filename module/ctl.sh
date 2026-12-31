@@ -2,13 +2,18 @@
 umask 077
 M=$(cd "${0%/*}" && pwd) || exit 1
 D=/data/adb/concord-root
-H=$D/home
 B=$M/concord
 T=ccord0
 TABLE=20883
 PREF=8843
 CHAIN=CCORD_REDIRECT
+ROOT=$D
+R=$ROOT/runtime
+H=$ROOT/cache
+mkdir -p "$R" "$H/providers" || exit 1
+D=$R
 cd "$D" || exit 1
+if [ ! -s mode ]; then "$M/subctl" state-export "$ROOT" "$R" || exit 1; fi
 read -r mode < mode || exit 1
 fail() { echo "Concord: $*" >&2; exit 1; }
 alive() {
@@ -35,7 +40,7 @@ render() {
     fi
   fi
   if grep -Eq "^(port|mixed-port|redir-port|socks-port|tproxy-port|allow-lan|bind-address|external-controller[^:]*|external-ui[^:]*|secret|tun|listeners)[[:space:]]*:|^---|^\.\.\." "$src"; then
-    echo "Remove module-owned fields from profile.yaml" >&2; return 1
+    echo "Remove module-owned fields from config.yaml profile" >&2; return 1
   fi
   enabled=false; redir=0
   [ "$1" != tun ] || enabled=true
@@ -218,7 +223,7 @@ cn_change() {
     cn-set) case "$2" in 00|01|10|11) cnflags=$2;; *) fail flags;; esac;;
   esac
   echo "$cnflags $slot" > cn.tmp && mv cn.tmp cn.state || fail write
-  if alive && { [ "$1" != cn-update ] || [ "$cnflags" != 00 ]; }; then
+  if alive; then
     finish
     if ! (start); then
       echo "$old" >cn.tmp && mv cn.tmp cn.state || fail rollback
@@ -446,7 +451,7 @@ hot_upgrade() {
   done
   oldcode=$(sed -n "s/^versionCode=//p" "$live/module.prop")
   newcode=$(sed -n "s/^versionCode=//p" "$M/module.prop")
-  [ "$oldcode" -ge 500 ] && [ "$newcode" -ge "$oldcode" ] || fail "Incompatible version"
+  [ "$oldcode" -ge 800 ] && [ "$newcode" -ge "$oldcode" ] || fail "Incompatible version"
   hotfiles="concord subctl ui cn webroot config.yaml licenses Zashboard.source root-tun.patch README.md action.sh service.sh uninstall.sh ctl.sh module.prop"
   for item in $hotfiles; do
     [ -e "$live/$item" ] && [ ! -L "$live/$item" ] &&
@@ -483,7 +488,7 @@ hot_upgrade() {
     starting=1
     (trap - EXIT; start) && alive || fail "New core failed to start"
   fi
-  trap unlock EXIT
+  trap 'unlock "$operation"' EXIT
   rm -rf "$tmp"
   echo "Hot upgrade OK (previous running state preserved)"
 }
@@ -502,10 +507,11 @@ hot_rollback() {
     rm -rf "$tmp"
     if [ "${resume_old:-0}" = 1 ]; then (start) || echo "Recovery failed, see logs"; fi
   else echo "Recovery incomplete; reboot required"; fi
-  unlock
+  unlock failed
   exit 1
 }
 case "$1" in
+  key) cat secret; exit $?;;
   sub-list) exec "$M/subctl" list;;
   sub-dns) exec "$M/subctl" dns "$2";;
   cn-info)
@@ -546,9 +552,25 @@ if ! mkdir lock 2>/dev/null; then
   else fail busy; fi
 fi
 echo $$ > lock/pid
-unlock() { rm -f sub.body sub.check.yaml subs.next subs.pending subs.old lock/pid; rmdir lock; }
-trap unlock EXIT
+unlock() {
+  result=$?
+  [ "${1:-}" != failed ] || result=1
+  if [ "$result" = 0 ]; then
+    case "${1:-}" in mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set)
+      "$M/subctl" state-save "$ROOT" "$R" || { echo "YAML save failed" >&2; result=1; };;
+    esac
+  fi
+  rm -f sub.body sub.check.yaml subs.next subs.pending subs.old lock/pid; rmdir lock
+  trap - EXIT
+  exit "$result"
+}
+operation=$1
+trap 'unlock "$operation"' EXIT
 trap 'exit 1' HUP INT TERM
+case "$1" in start|restart|mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set|check)
+  "$M/subctl" state-export "$ROOT" "$R" || exit 1
+  read -r mode < mode || exit 1;;
+esac
 case "$1" in
   hot-upgrade) hot_upgrade;;
   sub-save|sub-update|sub-select|sub-delete) sub_change "${1#sub-}" "$2";;

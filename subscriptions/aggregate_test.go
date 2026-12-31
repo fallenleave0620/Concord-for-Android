@@ -69,7 +69,7 @@ rules: [MATCH]`}
 	}
 	for i, n := range []string{"HK1", "TW-01", "🇯🇵", "美国", "SG02", "AU"} {
 		count := 0
-		for j, v := range arr(o["proxy-groups"])[1:] {
+		for j, v := range arr(o["proxy-groups"])[1:7] {
 			g := obj(v)
 			s := "[S1P1] " + n
 			ex := str(g["exclude-filter"])

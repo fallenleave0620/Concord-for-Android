@@ -6,7 +6,9 @@ sandbox=$(mktemp -d); trap 'rm -rf "$sandbox"' EXIT
 export sandbox
 cd "$sandbox"
 live=$sandbox/modules/concord_root; stage=$sandbox/modules_update/concord_root; D=$sandbox/concord-root
-mkdir -p "$live" "$stage" "$D"
+mkdir -p "$live" "$stage" "$D/runtime"
+echo fixture >"$D/config.yaml"; D=$D/runtime
+printf "%048d\n" 0 >"$D/secret"
 echo mixed > "$D/mode"; echo original > "$D/subs.json"
 sed "s|/data/adb|$sandbox|g; s|/system/bin/sh|/bin/sh|g" "$base/module/customize.sh" > install
 cat >stubs <<'EOF'
@@ -19,13 +21,13 @@ start(){
 }
 EOF
 for dir in "$stage" "$live"; do
-  label=new; code=600; if [ "$dir" = "$live" ];then label=old;code=500;fi
+  label=new; code=801; if [ "$dir" = "$live" ];then label=old;code=800;fi
   mkdir "$dir/ui" "$dir/webroot" "$dir/licenses" "$dir/cn"
   for item in concord subctl ui/index.html webroot/index.html cn/stamp licenses/doc Zashboard.source root-tun.patch README.md action.sh service.sh uninstall.sh config.yaml; do echo "$label" >"$dir/$item"; done
   touch "$dir/skip_mount"
   printf "id=concord_root\nversionCode=%s\n" "$code" >"$dir/module.prop"
   sed -e "s|/data/adb|$sandbox|g" -e '/^hot_upgrade() {/i . "$sandbox/stubs"' "$base/module/ctl.sh" > "$dir/ctl.sh"
-  printf '%s\n' '#!/bin/sh' '[ "$1" = render ] && [ "$#" -eq 1 ] || exit 1' 'echo "dns: {}"' "# $label" > "$dir/subctl"
+  printf '%s\n' '#!/bin/sh' 'case "$1" in state-init|state-export|state-save) exit 0;; esac' '[ "$1" = render ] && [ "$#" -eq 1 ] || exit 1' 'echo "dns: {}"' "# $label" > "$dir/subctl"
   printf '%s\n' '#!/bin/sh' '[ "$1" = -t ] && [ ! -f invalid ]' "# $label" > "$dir/concord"
   chmod +x "$dir/ctl.sh" "$dir/concord" "$dir/subctl"
 done

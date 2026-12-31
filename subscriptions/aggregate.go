@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -137,6 +138,7 @@ func aggregate(db DB) string {
 		raw := compose(p, id)
 		m := parse(raw)
 		d := dnsOf(m)
+		remapDNS(d, parse(p.Raw))
 		if dns == nil {
 			dns = d
 		}
@@ -263,9 +265,13 @@ func aggregate(db DB) string {
 		}
 		groups = append(groups, g)
 	}
+	if len(providers) > 0 && len(proxies) == 0 {
+		choices = append([]string{"全部节点"}, choices...)
+		groups = append(groups, object{"name": "全部节点", "type": "smart", "use": keys(providers), "url": "https://www.gstatic.com/generate_204", "interval": 300, "empty-fallback": "REJECT"})
+	}
 	need(len(choices) > 0, "订阅库没有节点或提供者")
 	// Prefer a known nonempty region while dynamic providers are still loading.
-	if len(providers) > 0 {
+	if len(providers) > 0 && len(proxies) > 0 {
 		sort.SliceStable(choices, func(i, j int) bool {
 			return len(members[indexOf(choices[i])]) > 0 && len(members[indexOf(choices[j])]) == 0
 		})
@@ -301,4 +307,49 @@ func filterMode(d object) string {
 		return s
 	}
 	return "blacklist"
+}
+
+// DNS selectors that referred to removed subscription groups follow the aggregate selector.
+// Unknown fragments (network interfaces and transport parameters) are preserved.
+func remapDNS(d object, source object) {
+	names := map[string]bool{}
+	for _, v := range arr(source["proxy-groups"]) {
+		names[str(obj(v)["name"])] = true
+	}
+	for _, v := range arr(source["proxies"]) {
+		names[str(obj(v)["name"])] = true
+	}
+	var walk func(any) any
+	walk = func(v any) any {
+		switch x := v.(type) {
+		case string:
+			parts := strings.SplitN(x, "#", 2)
+			if len(parts) == 2 {
+				decoded, err := url.PathUnescape(parts[1])
+				if err != nil {
+					return x
+				}
+				params := strings.Split(decoded, "&")
+				for i, p := range params {
+					if p != "DIRECT" && p != "REJECT" && names[p] {
+						params[i] = "Proxy"
+					}
+				}
+				return parts[0] + "#" + strings.Join(params, "&")
+			}
+			return x
+		case []any:
+			for i, e := range x {
+				x[i] = walk(e)
+			}
+			return x
+		case object:
+			for k, e := range x {
+				x[k] = walk(e)
+			}
+			return x
+		}
+		return v
+	}
+	walk(d)
 }

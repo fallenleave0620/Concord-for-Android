@@ -59,6 +59,9 @@ func fetch(link string) string {
 	return string(b)
 }
 func main() {
+	if stateCommand(os.Args[1:]) {
+		return
+	}
 	need(len(os.Args) >= 2, "缺少操作")
 	op := os.Args[1]
 	path := "subs.json"
