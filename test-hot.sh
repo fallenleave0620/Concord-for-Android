@@ -16,20 +16,20 @@ alive(){ [ -s running ]; }
 
 finish(){ rm -f running; pid=999999999; }
 start(){
-  [ ! -e reject ] || grep -q old "$M/concord" || exit 1
+  [ ! -e reject ] || grep -q old "$M/internal/bin/concord" || exit 1
   cat "$M/README.md" >running
 }
 EOF
 for dir in "$stage" "$live"; do
   label=new; code=801; if [ "$dir" = "$live" ];then label=old;code=800;fi
-  mkdir "$dir/ui" "$dir/webroot" "$dir/licenses" "$dir/cn"
-  for item in concord subctl ui/index.html webroot/index.html cn/stamp licenses/doc Zashboard.source root-tun.patch README.md action.sh service.sh uninstall.sh config.yaml; do echo "$label" >"$dir/$item"; done
+  mkdir -p "$dir/internal/dashboard" "$dir/webroot" "$dir/internal/bin" "$dir/internal/rules"
+  for item in internal/dashboard/index.html webroot/index.html internal/rules/stamp README.md action.sh service.sh uninstall.sh internal/default-profile.yaml; do echo "$label" >"$dir/$item"; done
   touch "$dir/skip_mount"
   printf "id=concord_root\nversionCode=%s\n" "$code" >"$dir/module.prop"
   sed -e "s|/data/adb|$sandbox|g" -e '/^hot_upgrade() {/i . "$sandbox/stubs"' "$base/module/ctl.sh" > "$dir/ctl.sh"
-  printf '%s\n' '#!/bin/sh' 'case "$1" in state-init|state-export|state-save) exit 0;; esac' '[ "$1" = render ] && [ "$#" -eq 1 ] || exit 1' 'echo "dns: {}"' "# $label" > "$dir/subctl"
-  printf '%s\n' '#!/bin/sh' '[ "$1" = -t ] && [ ! -f invalid ]' "# $label" > "$dir/concord"
-  chmod +x "$dir/ctl.sh" "$dir/concord" "$dir/subctl"
+  printf '%s\n' '#!/bin/sh' 'case "$1" in state-init|state-export|state-save) exit 0;; esac' '[ "$1" = render ] && [ "$#" -eq 1 ] || exit 1' 'echo "dns: {}"' "# $label" > "$dir/internal/bin/subctl"
+  printf '%s\n' '#!/bin/sh' '[ "$1" = -t ] && [ ! -f invalid ]' "# $label" > "$dir/internal/bin/concord"
+  chmod +x "$dir/ctl.sh" "$dir/internal/bin/concord" "$dir/internal/bin/subctl"
 done
 touch "$live/update"
 apply(){
@@ -38,16 +38,19 @@ apply(){
     . ./install ) >messages
   test ! -d "$D/lock" && test ! -d "$live/.concord-hot"
   test -e "$live/update" && test "$(cat "$D/subs.json")" = original
-  grep -q new "$stage/concord"
+  grep -q new "$stage/internal/bin/concord"
 }
-touch "$live/disable"; apply; grep -q old "$live/concord"; rm "$live/disable"
+touch "$live/disable"; apply; grep -q old "$live/internal/bin/concord"; rm "$live/disable"
 echo old > "$D/running"
+mv "$live/internal" "$sandbox/previous"
+apply; grep -q unavailable messages; test "$(cat "$D/running")" = old
+mv "$sandbox/previous" "$live/internal"
 for flag in invalid reject; do
   touch "$D/$flag"; apply; grep -q unavailable messages
   test "$(cat "$D/running")" = old; test "$(cat "$live/webroot/index.html")" = old
-  grep -q old "$live/subctl"; rm "$D/$flag"
+  grep -q old "$live/internal/bin/subctl"; rm "$D/$flag"
 done
 apply; grep -q "Updated live" messages; test "$(cat "$D/running")" = new
-test "$(cat "$live/webroot/index.html")" = new; grep -q new "$live/subctl"
+test "$(cat "$live/webroot/index.html")" = new; grep -q new "$live/internal/bin/subctl"
 rm "$D/running"; apply; grep -q "Updated live" messages; test ! -f "$D/running"
 echo "PASS: staged upgrade, disabled, preflight, rollback, live WebUI, offline state"

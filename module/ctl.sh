@@ -2,7 +2,7 @@
 umask 077
 M=$(cd "${0%/*}" && pwd) || exit 1
 D=/data/adb/concord-root
-B=$M/concord
+B=$M/internal/bin/concord
 T=ccord0
 TABLE=20883
 PREF=8843
@@ -10,10 +10,10 @@ CHAIN=CCORD_REDIRECT
 ROOT=$D
 R=$ROOT/runtime
 H=$ROOT/cache
-mkdir -p "$R" "$H/providers" || exit 1
+mkdir -p "$R" "$H" || exit 1
 D=$R
 cd "$D" || exit 1
-if [ ! -s mode ]; then "$M/subctl" state-export "$ROOT" "$R" || exit 1; fi
+if [ ! -s mode ]; then "$M/internal/bin/subctl" state-export "$ROOT" "$R" || exit 1; fi
 read -r mode < mode || exit 1
 fail() { echo "Concord: $*" >&2; exit 1; }
 alive() {
@@ -26,19 +26,10 @@ render() {
   [ "${#token}" = 48 ] || return 1
   case $token in *[!0-9a-f]*) return 1;; esac
   src=profile.yaml
-  if [ -f subs.json ] || [ "${2:-}" = next ]; then
-    which_db=
-    [ "${2:-}" != next ] || which_db=next
-    "$M/subctl" render $which_db >sub.body || return 1
-    if [ -s sub.body ]; then src=sub.body; fi
-  fi
-  # Only migrate an untouched stock profile after a successful startup.
-  if [ "$src" = profile.yaml ] && [ -f "$M/cn/cc-cn.txt" ] && command -v sha256sum >/dev/null; then
-    oldsum=$(sha256sum profile.yaml) || return 1
-    if [ "${oldsum%% *}" = d1b7ac7d51ad3394b7e7986bcd7de42deeb1af42500b496225154e58e9e6ec55 ]; then
-      src=$M/config.yaml
-    fi
-  fi
+  which_db=
+  [ "${2:-}" != next ] || which_db=next
+  CONCORD_MODE="$1" "$M/internal/bin/subctl" render $which_db >sub.body || return 1
+  if [ -s sub.body ]; then src=sub.body; fi
   if grep -Eq "^(port|mixed-port|redir-port|socks-port|tproxy-port|allow-lan|bind-address|external-controller[^:]*|external-ui[^:]*|secret|tun|listeners)[[:space:]]*:|^---|^\.\.\." "$src"; then
     echo "Remove module-owned fields from config.yaml profile" >&2; return 1
   fi
@@ -149,8 +140,21 @@ filter_apps() {
 # Set only one mark bit so netd retains the network ID and permission bits.
 TPMARK=0x40000000/0x40000000
 # One atomic pointer selects both families; use bundled lists until a successful update.
+stage_file() {
+  [ -s "$1" ] && cp "$1" "$2.new" && mv -f "$2.new" "$2"
+}
+stage_rules() {
+  stage_file "$M/internal/rules/GeoSite.dat" "$H/GeoSite.dat" || return 1
+  if [ "$1" = tproxy ]; then
+    cn_read && mkdir -p "$H/providers" &&
+      stage_file "$cndir/ipv4-cn-ip" "$H/providers/cc-v4.txt" &&
+      stage_file "$cndir/ipv6-cn-ip" "$H/providers/cc-v6.txt"
+  else
+    stage_file "$M/internal/rules/geoip.metadb" "$H/geoip.metadb"
+  fi
+}
 cn_read() {
-  cnflags=00; cndir=$M/cn
+  cnflags=00; cndir=$M/internal/rules
   if [ -f cn.state ]; then
     read -r cnflags slot <cn.state || return 1
     case $slot in a|b) cndir=cn.$slot;; builtin) :;; *) return 1;; esac
@@ -353,7 +357,7 @@ finish() {
   rm -f pid sockets running
 }
 sub_change() {
-  result=$("$M/subctl" "$1" "$2") || exit 1
+  result=$("$M/internal/bin/subctl" "$1" "$2") || exit 1
   render "$mode" next >check.log 2>&1 || fail "订阅或 DNS 校验失败，未更改配置。请查看 check.log"
   if [ "$result" = restart ] && alive; then
     if [ -f subs.json ]; then cp subs.json subs.old || fail backup; else echo '{"Items":{}}' >subs.old || fail backup; fi
@@ -401,20 +405,9 @@ start() {
   fi
   cleanup
   if [ "$mode" = tun ] && [ -e /sys/class/net/ccord0 ]; then fail "ccord0 occupied"; fi
-  # File providers are resolved below Concord home. Only copy validated data, not code.
-  cn_read || fail cn.state
-  mkdir -p "$H/providers" || fail providers
-  for key in cc-cn cc-global cc-v4 cc-v6; do
-    case $key in
-      cc-v4) data=$cndir/ipv4-cn-ip;;
-      cc-v6) data=$cndir/ipv6-cn-ip;;
-      *) data=$M/cn/$key.txt;;
-    esac
-    dst=$H/providers/$key.txt
-    [ -s "$data" ] && cp "$data" "$dst.new" && mv -f "$dst.new" "$dst" || fail "Rule data: $key"
-  done
+  stage_rules "$mode" || fail "Rule data: $mode"
   mkdir -p "$H/ui-official" || fail ui
-  cp -R "$M/ui/." "$H/ui-official/" || fail ui
+  cp -R "$M/internal/dashboard/." "$H/ui-official/" || fail ui
   render "$mode" >check.log 2>&1 || fail "Check $D/check.log"
   export CONCORD_ROOT_TUN=1 HOME="$H" TMPDIR="$D"
   [ ! -f core.log ] || mv -f core.log core.previous.log
@@ -426,9 +419,6 @@ start() {
     sleep 1; n=$((n+1))
   done
   if ! setup_net || ! alive; then finish; fail "Routing failed; stopped"; fi
-  if [ "$src" = "$M/config.yaml" ] && [ "$(sha256sum profile.yaml)" = "${oldsum:-}" ]; then
-    cp "$src" profile.new && mv -f profile.new profile.yaml || echo "Default migration deferred" >&2
-  fi
   echo "$mode" > running
   launch watch-exec "$pid" </dev/null >>boot.log 2>&1 &
   watcher=$!; sleep 1
@@ -452,14 +442,14 @@ hot_upgrade() {
   oldcode=$(sed -n "s/^versionCode=//p" "$live/module.prop")
   newcode=$(sed -n "s/^versionCode=//p" "$M/module.prop")
   [ "$oldcode" -ge 800 ] && [ "$newcode" -ge "$oldcode" ] || fail "Incompatible version"
-  hotfiles="concord subctl ui cn webroot config.yaml licenses Zashboard.source root-tun.patch README.md action.sh service.sh uninstall.sh ctl.sh module.prop"
+  hotfiles="internal webroot README.md action.sh service.sh uninstall.sh ctl.sh module.prop"
   for item in $hotfiles; do
     [ -e "$live/$item" ] && [ ! -L "$live/$item" ] &&
       [ -e "$M/$item" ] && [ ! -L "$M/$item" ] || fail "Incompatible layout: $item"
   done
-  for item in concord subctl ctl.sh; do [ -x "$M/$item" ] || fail "$item not executable"; done
-  [ -s "$M/webroot/index.html" ] && [ -s "$M/ui/index.html" ] || fail "Missing UI"
-  stage=$M; M=$live; B=$M/concord; was_online=0
+  for item in internal/bin/concord internal/bin/subctl ctl.sh; do [ -x "$M/$item" ] || fail "$item not executable"; done
+  [ -s "$M/webroot/index.html" ] && [ -s "$M/internal/dashboard/index.html" ] || fail "Missing UI"
+  stage=$M; M=$live; B=$M/internal/bin/concord; was_online=0
   [ ! -L "$live/.concord-hot" ] || fail "Unsafe live directory"
   if alive; then was_online=1
   elif [ -e running ] || [ -e pid ]; then
@@ -476,7 +466,7 @@ hot_upgrade() {
   trap hot_rollback EXIT
   mkdir "$tmp/next" "$tmp/old" || exit 1
   for item in $hotfiles; do cp -Rp "$stage/$item" "$tmp/next/" || exit 1; done
-  ( trap - EXIT; M=$tmp/next; B=$M/concord; render "$mode" hot ) >check.log 2>&1 || fail "New build failed preflight"
+  ( trap - EXIT; M=$tmp/next; B=$M/internal/bin/concord; render "$mode" hot ) >check.log 2>&1 || fail "New build failed preflight"
   if [ "$was_online" = 1 ]; then
     resume_old=1; finish
     kill -0 "$pid" 2>/dev/null && fail "Core still stopping"
@@ -512,13 +502,17 @@ hot_rollback() {
 }
 case "$1" in
   key) cat secret; exit $?;;
-  sub-list) exec "$M/subctl" list;;
-  sub-dns) exec "$M/subctl" dns "$2";;
+  sub-list) exec "$M/internal/bin/subctl" list;;
+  sub-dns) exec "$M/internal/bin/subctl" dns "$2";;
   cn-info)
     [ "$mode" = tproxy ] && cn_read || fail mode
     echo "$cnflags"
     for fam in 4 6; do kawk 'END {print NR}' "$cndir/ipv$fam-cn-ip" || fail list; done
     cat "$cndir/stamp" || fail stamp; exit 0;;
+  app-labels)
+    [ "$mode" != mixed ] || fail mixed
+    export CLASSPATH="$M/internal/bin/app-labels.dex"
+    exec /system/bin/app_process /system/bin AppLabels;;
   list-apps) [ "$mode" != mixed ] || fail mixed; policy && echo -- && app_catalog || fail "无法读取应用列表"; exit 0;;
   core-exec) service_exec core "$B" run -d "$H" -c "$D/candidate.yaml";;
   watch-exec) service_exec watch /system/bin/sh "$M/ctl.sh" watch "$2";;
@@ -557,7 +551,7 @@ unlock() {
   [ "${1:-}" != failed ] || result=1
   if [ "$result" = 0 ]; then
     case "${1:-}" in mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set)
-      "$M/subctl" state-save "$ROOT" "$R" || { echo "YAML save failed" >&2; result=1; };;
+      "$M/internal/bin/subctl" state-save "$ROOT" "$R" || { echo "YAML save failed" >&2; result=1; };;
     esac
   fi
   rm -f sub.body sub.check.yaml subs.next subs.pending subs.old lock/pid; rmdir lock
@@ -568,7 +562,7 @@ operation=$1
 trap 'unlock "$operation"' EXIT
 trap 'exit 1' HUP INT TERM
 case "$1" in start|restart|mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set|check)
-  "$M/subctl" state-export "$ROOT" "$R" || exit 1
+  "$M/internal/bin/subctl" state-export "$ROOT" "$R" || exit 1
   read -r mode < mode || exit 1;;
 esac
 case "$1" in

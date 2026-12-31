@@ -71,8 +71,15 @@ func main() {
 	db := load(path)
 	db.primary()
 	if op == "render" {
+		mode := os.Getenv("CONCORD_MODE")
 		if len(db.Items) > 0 {
-			fmt.Print(aggregate(db))
+			fmt.Print(aggregateMode(db, mode))
+		} else if mode == "tproxy" {
+			profile, err := os.ReadFile("profile.yaml")
+			need(err == nil, "无法读取本地配置")
+			if string(profile) == defaultsYAML {
+				fmt.Print(encodeProfile(routingDefaults(mode)))
+			}
 		}
 		return
 	}

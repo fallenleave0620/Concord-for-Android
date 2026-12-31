@@ -11,8 +11,8 @@ mkdir -p "$ROOT/runtime" || exit 1
   if [ -f "$ROOT/.migrate" ]; then
     cd "$ROOT" || exit 1
     mkdir -p backups/legacy || exit 1
-    if [ ! -f config.yaml ]; then "$MOD/subctl" state-init "$ROOT" || exit 1; fi
-    "$MOD/subctl" state-export "$ROOT" "$ROOT/runtime" || exit 1
+    if [ ! -f config.yaml ]; then "$MOD/internal/bin/subctl" state-init "$ROOT" || exit 1; fi
+    "$MOD/internal/bin/subctl" state-export "$ROOT" "$ROOT/runtime" || exit 1
     for slot in cn.a cn.b; do
       if [ -d "$slot" ] && [ ! -e "runtime/$slot" ]; then cp -R "$slot" runtime/ || exit 1; fi
     done
@@ -24,6 +24,6 @@ mkdir -p "$ROOT/runtime" || exit 1
     done
     rm -f .migrate
   fi
-  "$MOD/subctl" state-export "$ROOT" "$ROOT/runtime" || exit 1
+  "$MOD/internal/bin/subctl" state-export "$ROOT" "$ROOT/runtime" || exit 1
   /system/bin/sh "$MOD/ctl.sh" start
 ) </dev/null >>"$ROOT/runtime/boot.log" 2>&1 &

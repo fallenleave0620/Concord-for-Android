@@ -1,3 +1,12 @@
+# Concord Root v0.9.0 · arm64
+
+从 v0.8.0 或更早版本升级后，请重启手机一次。保留 `/data/adb/concord-root/config.yaml`，修改前请备份，不要公开密钥或订阅地址。
+
+- 分应用名单优先显示系统应用名，支持名称、包名、UID 搜索。
+- 默认使用 GeoSite + GeoIP；仅 TProxy 使用 IPv4/IPv6 CN 网段。保留自定义模板。
+- 程序资源归入 internal，配置增加中文说明。许可随 ZIP 分发，不安装到手机。
+- GitHub Actions 从锁定源码编译。预发布版，尚未真机验收。
+
 # Concord Root v0.8.0 · arm64
 
 统一 config.yaml，隔离 runtime/cache/backups，启动及显式保存时解析，守护循环不读 YAML。旧版升级需重启一次，保留迁移备份。严格校验与原子保存。修正纯 Provider 空组、原 DNS 组引用以及 CN 列表同步。未进行本版真机验证。

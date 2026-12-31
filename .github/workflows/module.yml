@@ -1,0 +1,42 @@
+name: Concord Root arm64
+on:
+  push:
+    branches: [magisk-module]
+    paths-ignore: [update.json, README.md, CHANGELOG.md]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: concord-net/concord
+          ref: fcd534e14290150415c52bff02509ad330499105
+          path: source
+          persist-credentials: false
+      - name: Check module and apply Root TUN patch
+        run: |
+          git -C source apply ../module/root-tun.patch
+          cd subscriptions
+          go test -count=1 ./...
+          go vet ./...
+          cd ..
+          node --check module/webroot/control.js
+          for t in test*.sh; do sh "$t"; done
+      - uses: ./.github/actions/concord-arm64
+      - name: Package and verify ZIP
+        run: |
+          mkdir output
+          python3 pack.py dist/concord-android-arm64 output
+          cd output
+          unzip -tq *.zip
+          sha256sum *.zip > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: concord-root
+          path: output/
+          if-no-files-found: error

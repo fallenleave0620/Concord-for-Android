@@ -40,7 +40,7 @@ for ref in re.findall(r'(?:src|href)="([^"?#]+)', ui["index.html"].decode()):
 license_data = fetch("https://raw.githubusercontent.com/Zephyruso/zashboard/" + tag + "/LICENSE")
 require(b"Permission is hereby granted" in license_data, "check Zashboard license")
 
-update = json.loads(Path("update.json").read_text())
+update = json.loads(Path("release.json").read_text())
 version = update["version"].removeprefix("v")
 name = f"Concord-Root-{version}-arm64.zip"
 require(update["zipUrl"] == f"https://github.com/fallenleave0620/concord/releases/download/module-v{version}/{name}", "zipUrl")
@@ -49,49 +49,71 @@ paths = ["action.sh", "ctl.sh", "customize.sh", "service.sh", "uninstall.sh", "s
          "module.prop", "README.md", "config.yaml", "root-tun.patch", "webroot/control.js",
          "webroot/index.html", "licenses/Concord-LICENSE", "licenses/Concord-THIRD_PARTY_NOTICES.md",
          "META-INF/com/google/android/update-binary", "META-INF/com/google/android/updater-script"]
-files = {n: (root/n).read_bytes() for n in paths}
+def installed_path(name):
+    if name == "config.yaml":
+        return "internal/default-profile.yaml"
+    if name.startswith("licenses/") or name == "root-tun.patch":
+        return "META-INF/" + name
+    return name
+
+files = {installed_path(n): (root/n).read_bytes() for n in paths}
 import os, subprocess, tempfile
 env = dict(os.environ, GOOS="android", GOARCH="arm64", CGO_ENABLED="0")
+def build_labels(tmp):
+    sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
+    android = sorted(sdk.glob("platforms/android-*/android.jar"))[-1]
+    d8 = sorted(sdk.glob("build-tools/*/d8"))[-1]
+    subprocess.run(["javac", "--release", "8", "-cp", android, "-d", tmp, "AppLabels.java"], check=True)
+    subprocess.run([d8, "--min-api", "26", "--lib", android, "--output", tmp,
+                    Path(tmp)/"AppLabels.class"], check=True)
+    return (Path(tmp)/"classes.dex").read_bytes()
+
 with tempfile.TemporaryDirectory() as tmp:
+    files["internal/bin/app-labels.dex"] = build_labels(tmp)
     exe = Path(tmp)/"subctl"
     subprocess.run(["go","build","-mod=readonly","-trimpath","-ldflags=-s -w -buildid=","-o",str(exe),"."], cwd="subscriptions", env=env, check=True)
-    files["subctl"] = exe.read_bytes()
+    files["internal/bin/subctl"] = exe.read_bytes()
     dep = subprocess.check_output(["go","list","-m","-f","{{.Dir}}","gopkg.in/yaml.v3"],cwd="subscriptions",env=env,text=True).strip()
     for key in ("LICENSE", "NOTICE"):
-        files["licenses/yaml-"+key] = (Path(dep)/key).read_bytes()
+        files["META-INF/licenses/yaml-"+key] = (Path(dep)/key).read_bytes()
     go_license = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()) / "LICENSE"
-    files["licenses/Go-LICENSE"] = (go_license if go_license.is_file() else Path("/usr/share/licenses/go/LICENSE")).read_bytes()
+    files["META-INF/licenses/Go-LICENSE"] = (go_license if go_license.is_file() else Path("/usr/share/licenses/go/LICENSE")).read_bytes()
 import ipaddress, datetime
 for family, source_name in [(4, "china.txt"), (6, "china6.txt")]:
     raw = fetch("https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/" + source_name)
     nets = [ipaddress.ip_network(s) for s in raw.decode("ascii").splitlines()]
     require((1000 if family == 4 else 300) <= len(nets) <= 20000 and len(set(nets)) == len(nets), "bad list size")
     require(all(n.version == family and n.prefixlen >= (8 if family == 4 else 16) for n in nets), "bad prefix")
-    files[f"cn/ipv{family}-cn-ip"] = ("\n".join(map(str, nets)) + "\n").encode()
+    files[f"internal/rules/ipv{family}-cn-ip"] = ("\n".join(map(str, nets)) + "\n").encode()
     print(f"IPv{family}: {len(nets)}")
-# Ship text data only. Refuse truncated or malformed upstream lists.
-for key, source_name, floor, probe in [("cc-cn", "cn", 50000, "+.baidu.com"), ("cc-global", "geolocation-!cn", 12000, "+.github.com")]:
-    url = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/" + source_name + ".list"
-    entries = fetch(url).decode("ascii").splitlines()
-    require(floor <= len(entries) <= 400000 and probe in entries, "incomplete " + key)
-    require(all(re.fullmatch(r"(?:[+][.])?[A-Za-z0-9_.-]{1,253}", d) for d in entries), "invalid domain list")
-    files[f"cn/{key}.txt"] = ("\n".join(entries)+"\n").encode()
-    print(key, len(entries), digest(files[f"cn/{key}.txt"]))
-files["cn/stamp"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ\n").encode()
+# Verify offline GeoSite and MMDB assets.
+geo_base = "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/"
+for remote, local in [("geosite.dat", "GeoSite.dat"), ("geoip.metadb", "geoip.metadb")]:
+    data = fetch(geo_base + remote)
+    require(100000 <= len(data) <= 64 << 20, "unexpected size: " + remote)
+    if remote == "geosite.dat":
+        categories = data.upper()
+        require(data.startswith(b"\x0a") and b"\x0a\x02CN" in categories and b"GEOLOCATION-!CN" in categories,
+                "missing GeoSite categories")
+    else:
+        require(b"\xab\xcd\xefMaxMind.com" in data[-131072:], "not an MMDB")
+    files["internal/rules/" + local] = data
+    print(local, len(data), digest(data))
+files["internal/rules/stamp"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ\n").encode()
 props = dict(line.split("=", 1) for line in files["module.prop"].decode().splitlines())
 require(props["id"] == "concord_root" and props["version"].split()[0] == version
         and int(props["versionCode"]) == update["versionCode"], "module version mismatch")
 require(props["updateJson"] == update["changelog"].removesuffix("CHANGELOG.md") + "update.json", "feed mismatch")
-files["concord"] = Path(sys.argv[1]).read_bytes()
-require(digest(files["concord"]) == "c0d2c907a1e5854d16b381b6f802de00ec4761f85c98b0945124da00e5dbcfc8", "wrong Root TUN core")
-files["licenses/Zashboard.txt"] = license_data
-files["Zashboard.source"] = (asset + "\nsha256:" + expected + "\n").encode()
-files.update({"ui/" + n: b for n,b in ui.items()})
+files["internal/bin/concord"] = Path(sys.argv[1]).read_bytes()
+require(digest(files["internal/bin/concord"]) == "c0d2c907a1e5854d16b381b6f802de00ec4761f85c98b0945124da00e5dbcfc8", "wrong Root TUN core")
+files["META-INF/licenses/Zashboard.txt"] = license_data
+files["META-INF/Zashboard.source"] = (asset + "\nsha256:" + expected + "\n").encode()
+files.update({"internal/dashboard/" + n: b for n,b in ui.items()})
 out = io.BytesIO()
 with zipfile.ZipFile(out, "w") as z:
     for n,b in sorted(files.items()):
         meta = zipfile.ZipInfo(n)
-        meta.external_attr = (0o100755 if n.endswith((".sh", "/update-binary")) or n in ("concord", "subctl") else 0o100644) << 16
+        meta.external_attr = (0o100755 if n.endswith((".sh", "/update-binary")) or n in ("internal/bin/concord", "internal/bin/subctl") else 0o100644) << 16
         z.writestr(meta, b, zipfile.ZIP_DEFLATED)
 with zipfile.ZipFile(out) as z:
     require({n:z.read(n) for n in z.namelist()} == files, "ZIP round-trip failed")

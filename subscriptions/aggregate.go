@@ -116,7 +116,9 @@ func arr(v any) []any {
 	return a
 }
 
-func aggregate(db DB) string {
+func aggregate(db DB) string { return aggregateMode(db, "tun") }
+
+func aggregateMode(db DB, mode string) string {
 	db.primary()
 	if db.Active == "" {
 		return ""
@@ -237,7 +239,7 @@ func aggregate(db DB) string {
 			}
 		}
 	}
-	base := defaults()
+	base := routingDefaults(mode)
 	for k, v := range obj(base["rule-providers"]) {
 		_, exists := rulesets[k]
 		need(!exists, "机场规则集名称与模块保留名称冲突: "+k)
@@ -290,6 +292,10 @@ func aggregate(db DB) string {
 	if len(hosts) > 0 {
 		out["hosts"] = hosts
 	}
+	return encodeProfile(out)
+}
+
+func encodeProfile(out object) string {
 	b, e := yaml.Marshal(out)
 	need(e == nil && len(b) < 16<<20, "聚合配置编码失败或超过 16 MiB")
 	return string(b)

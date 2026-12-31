@@ -48,7 +48,7 @@ dns:
   nameserver: ["https://1.1.1.1/dns-query#Proxy", "https://8.8.8.8/dns-query#Proxy"]
   nameserver-policy:
     '+.cn': [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
-    'rule-set:cc-cn': [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
+    'geosite:cn': [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
 
 # 通过 WebUI 添加订阅。手动维护时请同步修改 Proxy 成员。
 proxies: []
@@ -56,11 +56,6 @@ proxy-groups:
   - name: Proxy
     type: select
     proxies: [DIRECT]
-rule-providers:
-  cc-cn: {type: file, behavior: domain, format: text, path: ./providers/cc-cn.txt}
-  cc-global: {type: file, behavior: domain, format: text, path: ./providers/cc-global.txt}
-  cc-v4: {type: file, behavior: ipcidr, format: text, path: ./providers/cc-v4.txt}
-  cc-v6: {type: file, behavior: ipcidr, format: text, path: ./providers/cc-v6.txt}
 rules:
   - DOMAIN,localhost,DIRECT
   - DOMAIN-SUFFIX,local,DIRECT
@@ -79,11 +74,33 @@ rules:
   - IP-CIDR6,fe80::/10,DIRECT,no-resolve
   - IP-CIDR6,ff00::/8,DIRECT,no-resolve
   - DOMAIN-SUFFIX,cn,DIRECT
-  - RULE-SET,cc-cn,DIRECT
-  - RULE-SET,cc-global,Proxy
-  - RULE-SET,cc-v4,DIRECT,no-resolve
-  - RULE-SET,cc-v6,DIRECT,no-resolve
+  - GEOSITE,cn,DIRECT
+  - GEOSITE,geolocation-!cn,Proxy
+  - GEOIP,CN,DIRECT,no-resolve
   - MATCH,Proxy
 `
 
 func defaults() object { return parse(defaultsYAML) }
+
+// Only TProxy shares its kernel bypass lists with the core IP rules.
+func routingDefaults(mode string) object {
+	base := defaults()
+	if mode != "tproxy" {
+		return base
+	}
+	rules := arr(base["rules"])
+	providers := object{}
+	var result []any
+	for _, rule := range rules {
+		if str(rule) != "GEOIP,CN,DIRECT,no-resolve" {
+			result = append(result, rule)
+			continue
+		}
+		for _, name := range []string{"cc-v4", "cc-v6"} {
+			providers[name] = object{"type": "file", "behavior": "ipcidr", "format": "text", "path": "./providers/" + name + ".txt"}
+			result = append(result, "RULE-SET,"+name+",DIRECT,no-resolve")
+		}
+	}
+	base["rules"], base["rule-providers"] = result, providers
+	return base
+}

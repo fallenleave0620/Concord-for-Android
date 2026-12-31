@@ -2,7 +2,8 @@
 set -eu
 base=$PWD
 d=$(mktemp -d);trap 'rm -rf "$d"' EXIT
-(cd subscriptions && go build -o "$d/subctl" .)
+mkdir -p "$d/internal/bin"
+(cd subscriptions && go build -o "$d/internal/bin/subctl" .)
 cd "$d";M=$d;D=$d;B=true;mode=tun
 cp "$base/module/config.yaml" profile.yaml
 printf "%048d\n" 0 > secret
@@ -18,6 +19,11 @@ change save '{"Name":"A","URL":"https://example.invalid/abc"}'
 id=$(jq -r ".Items|keys[0]" subs.json)
 req=$(printf '{"ID":"%s"}' "$id")
 change select "$req";render tun;grep -q 10.0.0.1 candidate.yaml
+grep -q GEOIP,CN,DIRECT candidate.yaml
+render tproxy; grep -q RULE-SET,cc-v4 candidate.yaml; grep -q RULE-SET,cc-v6 candidate.yaml
+! grep -q GEOIP candidate.yaml || exit 6
+render tun; grep -q GEOSITE,cn,DIRECT candidate.yaml
+! grep -q cc-v candidate.yaml || exit 7
 change save "$(printf '{"ID":"%s","Name":"A","Override":true,"Servers":"8.8.8.8"}' "$id")"
 sed -i s/10.0.0.1/10.0.0.2/ input
 change update "$req";render tun;grep -q 8.8.8.8 candidate.yaml
@@ -28,4 +34,7 @@ alive(){ return 0; };finish(){ :; };start(){ cmp -s before subs.json; }
 if (change delete "$req");then exit 4;fi;cmp before subs.json
 alive(){ return 1; };change delete "$req";render mixed
 grep -q 223.5.5.5 candidate.yaml
+echo "# local edits" >>profile.yaml
+render tproxy; grep -q "# local edits" candidate.yaml
+! grep -q cc-v candidate.yaml || exit 8
 echo "PASS: offline import, select, refresh, reset, reject, rollback, delete"

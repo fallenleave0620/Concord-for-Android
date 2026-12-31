@@ -37,7 +37,7 @@ rules: [MATCH]`}
 			t.Fatal(pr)
 		}
 	}
-	if !reflect.DeepEqual(o["rules"], defaults()["rules"]) || len(obj(o["rule-providers"])) != 4 {
+	if !reflect.DeepEqual(o["rules"], defaults()["rules"]) || len(obj(o["rule-providers"])) != 0 {
 		t.Fatal(o["rules"])
 	}
 	for _, k := range []string{"default-nameserver", "nameserver", "direct-nameserver", "proxy-server-nameserver"} {
@@ -50,7 +50,7 @@ rules: [MATCH]`}
 			}
 		}
 	}
-	if len(arr(obj(d["nameserver-policy"])["rule-set:cc-cn"])) != 2 {
+	if len(arr(obj(d["nameserver-policy"])["geosite:cn"])) != 2 {
 		t.Fatal(d)
 	}
 	if strings.Contains(aggregate(DB{Items: map[string]Profile{"a": p}}), "ad.example") {

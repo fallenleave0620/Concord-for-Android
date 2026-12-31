@@ -112,6 +112,7 @@ function showPage(next){
   if(next!=="subs"){$("rawDNS").hidden=true;$("rawDNS").textContent=""}
   if(next!=="dashboard")$("token").textContent=""
   page=next;window.scrollTo(0,0)
+  if(page==="apps")loadLabels()
 }
 for(const b of tabs)b.onclick=()=>showPage(b.dataset.go)
 for(const id of ["cn4","cn6"])$(id).onchange=buttons
@@ -127,7 +128,22 @@ function buttons(){
   $("openGroups").disabled=$("panel").disabled=$("restart").disabled=busy||!online
   $("power").disabled=busy||!mode
 }
-// Android pm exposes package names, not localized labels. Keep identifiers visible.
+// Fetch labels once on demand. Only package IDs from the catalog can be saved.
+const appLabels=new Map()
+let loadingLabels=false
+async function loadLabels(){
+  if(loadingLabels||appLabels.size)return
+  loadingLabels=true
+  try{
+    const raw=await run(ctl+"app-labels")
+    for(const line of raw.split(/\r?\n/)){
+      const [pkg,label]=line.split("\t")
+      if(validPkg(pkg)&&label)appLabels.set(pkg,label)
+    }
+  }catch{ /* Keep the catalog usable on ROMs that restrict app_process. */ }
+  finally{loadingLabels=false}
+  if(page==="apps")draw()
+}
 const appAliases=new Map(Object.entries({
   "com.tencent.mm":"微信","com.tencent.mobileqq":"QQ","com.eg.android.AlipayGphone":"支付宝",
   "com.android.chrome":"Chrome","org.mozilla.firefox":"Firefox","com.android.settings":"设置",
@@ -146,14 +162,15 @@ function draw(){
   for(const {names,uid,types} of groups){
     const checked=names.some(n=>chosen.has(n)), locked=uid!=="" && +uid<10000
     if((only&&!checked)||(scope!=="all"&&!types.has(scope)))continue
-    const labels=names.map(n=>appAliases.get(n)).filter(Boolean).join(" · ")
+    const labels=names.map(n=>appLabels.get(n)||appAliases.get(n)||n).join(" · ")
+    const aliases=names.map(n=>appAliases.get(n)).join(" ")
     const packages=names.join(" · ")
-    if(!(labels+" "+packages+" "+uid).toLowerCase().includes(q))continue
+    if(!(labels+" "+aliases+" "+packages+" "+uid).toLowerCase().includes(q))continue
     count++
     const row=document.createElement("label"),text=document.createElement("span"),sub=document.createElement("small"),box=document.createElement("input")
     box.type="checkbox";box.checked=checked;box.dataset.locked=locked?"1":"0"
-    text.textContent=labels||packages
-    if(labels){const line=document.createElement("small");line.textContent=packages;text.append(line)}
+    text.textContent=labels
+    if(labels!==packages){const line=document.createElement("small");line.textContent=packages;text.append(line)}
     const type=[types.has("system")?"系统":"",types.has("user")?"用户":""].filter(Boolean).join(" / ")
     sub.textContent=uid?`${type} · UID ${uid}${names.length>1?" · 共享":""}${locked?" · 不可代理":""}`:"未安装 · 不生效"
     text.append(sub);row.append(text,box);list.append(row)

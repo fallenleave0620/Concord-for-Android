@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,8 +27,8 @@ type rootState struct {
 		Packages []string
 	}
 	CN            struct{ Flags, Slot string }
-	Subscriptions DB
 	Profile       string
+	Subscriptions DB
 }
 
 var (
@@ -233,6 +234,12 @@ func atomicStateFile(path string, data []byte) error {
 }
 
 func (s rootState) export(dir string) error {
+	// Upgrade only byte-identical shipped profiles, never edited YAML.
+	switch fmt.Sprintf("%x", sha256.Sum256([]byte(s.Profile))) {
+	case "d1b7ac7d51ad3394b7e7986bcd7de42deeb1af42500b496225154e58e9e6ec55",
+		"5170fef70b478b8996d440525fb97b8e09c13af060e0662a3dab2a98ec8dbb00":
+		s.Profile = defaultsYAML
+	}
 	b, err := json.Marshal(s.Subscriptions)
 	if err != nil {
 		return err
@@ -309,7 +316,13 @@ func importState(path, dir string, migrate bool) error {
 	if err != nil {
 		return err
 	}
-	return atomicStateFile(path, data)
+	const guide = `# Concord Root · 修改前备份，保存后重启服务。含密钥和订阅，请勿分享。
+# 接管模式 mode：tun / tproxy / redir / mixed（不是 profile 内的 mode）
+# 名单 apps.policy：all 全部 / deny 黑名单 / allow 白名单；packages 填包名，白名单不能为空。
+# 国内绕过 cn.flags： TProxy 提前绕过，按 IPv4、IPv6 顺序填写，例如 "10" 仅绕过 IPv4。
+# 本地配置 profile： 无订阅时使用的 Clash 配置，保留缩进。订阅请在 WebUI 管理。
+`
+	return atomicStateFile(path, append([]byte(guide), data...))
 }
 
 func stateCommand(args []string) bool {

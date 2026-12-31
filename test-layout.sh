@@ -3,11 +3,16 @@ set -eu
 base=$PWD
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 (cd subscriptions && go build -o "$tmp/subctl" .)
-mkdir -p "$tmp/root" "$tmp/module"
-cp "$tmp/subctl" "$tmp/module/subctl"
-cp module/config.yaml "$tmp/root/profile.yaml"
-echo mixed >"$tmp/root/mode"
-"$tmp/subctl" state-init "$tmp/root"
+mkdir -p "$tmp/root" "$tmp/module/internal/bin"
+cp "$tmp/subctl" "$tmp/module/internal/bin/subctl"
+cp module/config.yaml "$tmp/module/internal/default-profile.yaml"
+sed "s|D=/data/adb/concord-root|D=$tmp/root|;s|/data/adb/modules/|$tmp/modules/|g" module/customize.sh >"$tmp/install"
+( ARCH=arm64; API=35; BOOTMODE=true; MODPATH=$tmp/module
+  set_perm_recursive(){ :; }; set_perm(){ :; }; abort(){ exit 2; }; ui_print(){ :; }
+  . "$tmp/install" )
+test ! -e "$tmp/root/profile.yaml"
+grep -q "^# Concord Root" "$tmp/root/config.yaml"
+sed -i "s/^mode: tun$/mode: mixed/" "$tmp/root/config.yaml"
 "$tmp/subctl" state-export "$tmp/root" "$tmp/root/runtime"
 sed -e "s|D=/data/adb/concord-root|D=$tmp/root|" -e "s|/system/bin/sh|/bin/sh|g" module/ctl.sh >"$tmp/module/ctl.sh"
 (cd "$tmp"; sh module/ctl.sh status) | grep -q "Offline · mixed"
