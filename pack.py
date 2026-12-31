@@ -50,6 +50,15 @@ paths = ["action.sh", "ctl.sh", "customize.sh", "service.sh", "uninstall.sh", "s
          "webroot/index.html", "licenses/Concord-LICENSE", "licenses/Concord-THIRD_PARTY_NOTICES.md",
          "META-INF/com/google/android/update-binary", "META-INF/com/google/android/updater-script"]
 files = {n: (root/n).read_bytes() for n in paths}
+import ipaddress, datetime
+for family, source_name in [(4, "china.txt"), (6, "china6.txt")]:
+    raw = fetch("https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/" + source_name)
+    nets = [ipaddress.ip_network(s) for s in raw.decode("ascii").splitlines()]
+    require((1000 if family == 4 else 300) <= len(nets) <= 20000 and len(set(nets)) == len(nets), "bad list size")
+    require(all(n.version == family and n.prefixlen >= (8 if family == 4 else 16) for n in nets), "bad prefix")
+    files[f"cn/ipv{family}-cn-ip"] = ("\n".join(map(str, nets)) + "\n").encode()
+    print(f"IPv{family}: {len(nets)}")
+files["cn/stamp"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ\n").encode()
 props = dict(line.split("=", 1) for line in files["module.prop"].decode().splitlines())
 require(props["id"] == "concord_root" and props["version"].split()[0] == version
         and int(props["versionCode"]) == update["versionCode"], "module version mismatch")

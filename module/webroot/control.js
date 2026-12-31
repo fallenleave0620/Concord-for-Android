@@ -14,8 +14,31 @@ const $=id=>document.getElementById(id)
 const hints={tun:"双栈虚拟网卡 · TCP / UDP",tproxy:"双栈透明代理 · TCP / UDP",redir:"仅接管 IPv4 TCP",mixed:"仅手动代理 · HTTP / SOCKS5 端口 7890"}
 const validPkg=p=>/^[a-zA-Z0-9_.]+$/.test(p)
 function value(){return [kind,...[...chosen].sort()].join(" ")}
+let page="home", cnSaved=""
+const tabs=[...document.querySelectorAll("[data-go]")]
+const flags=()=>Number($("cn4").checked).toString()+Number($("cn6").checked)
+function showPage(next){
+  for(const b of tabs){
+    const id=b.dataset.go
+    b.hidden=id==="cn"?mode!=="tproxy":id==="apps"?!["tun","redir","tproxy"].includes(mode):false
+    if(b.hidden&&id===next)next="home"
+  }
+  for(const b of tabs)b.setAttribute("aria-current",next===b.dataset.go?"page":"false")
+  for(const p of document.querySelectorAll("[data-page]"))p.hidden=p.id!==next
+  $("sources").hidden=next!=="cn"
+  if(next!=="dashboard")$("token").textContent=""
+  page=next;window.scrollTo(0,0)
+}
+for(const b of tabs)b.onclick=()=>showPage(b.dataset.go)
+for(const id of ["cn4","cn6"])$(id).onchange=buttons
+$("applyCN").onclick=()=>act("cn-set")
+$("updateCN").onclick=()=>act("cn-update")
+showPage(page)
 function buttons(){
+  const readyCN=mode==="tproxy"&&!!cnSaved
   document.querySelectorAll("button,input").forEach(b=>b.disabled=busy)
+  $("applyCN").disabled=busy||!readyCN||flags()===cnSaved
+  $("updateCN").disabled=busy||!readyCN||flags()!==cnSaved
   $("save").disabled=busy||saved===value()||(kind==="allow"&&!groups.some(g=>g.uid&&g.names.some(p=>chosen.has(p))))
   $("panel").disabled=$("restart").disabled=busy||!online
   $("power").disabled=busy||!mode
@@ -52,10 +75,10 @@ function load(raw){
   }
   groups=[...byUid].map(([uid,names])=>({uid,names})).sort((a,b)=>a.names[0].localeCompare(b.names[0]))
   for(const p of missing)groups.push({uid:"",names:[p]})
-  saved=value();only=false;$("selected").setAttribute("aria-pressed",false);$("query").value="";draw();$("apps").hidden=false
+  saved=value();only=false;$("selected").setAttribute("aria-pressed",false);$("query").value="";draw()
 }
 async function refresh(){
-  $("apps").hidden=true;mode="";online=false
+  mode="";online=false;cnSaved=""
   const [status,current,pid]= (await run(ctl+"status")).split(" · ")
   if(!Object.prototype.hasOwnProperty.call(hints,current))throw Error("无法识别当前模式")
   mode=current;online=status==="Online"
@@ -63,22 +86,34 @@ async function refresh(){
   $("detail").textContent=pid||"Android arm64";$("power").textContent=online?"停止":"启动"
   $("hint").textContent=hints[mode]+"。切换模式会启动或重启服务。"
   document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===mode))
+  showPage(page)
+  if(mode==="tproxy"){
+    const [bits,n4,n6,date]=(await run(ctl+"cn-info")).split(/\r?\n/)
+    if(!/^[01]{2}$/.test(bits)||!date)throw Error("规则信息读取失败")
+    cnSaved=bits;$("cn4").checked=bits[0]==="1";$("cn6").checked=bits[1]==="1"
+    $("n4").textContent=`ipv4-cn-ip · ${n4} 段`;$("n6").textContent=`ipv6-cn-ip · ${n6} 段`
+    $("stamp").textContent="获取时间 · "+date;$("applyCN").textContent=online?"保存并重启服务":"保存 · 下次启动生效"
+  }
   if(["tun","redir","tproxy"].includes(mode)){load(await run(ctl+"list-apps"));$("save").textContent=online?"保存并重启服务":"保存 · 下次启动生效"}
 }
 async function act(a){
   if(busy)return
-  if(!["key","panel","save"].includes(a)&&!$("apps").hidden&&value()!==saved&&!confirm("放弃未保存的应用名单更改？"))return
+  if(!["key","panel","save"].includes(a)&&mode!=="mixed"&&saved&&value()!==saved&&!confirm("放弃未保存的应用名单更改？"))return
+  if(!["key","panel","cn-set"].includes(a)&&cnSaved&&flags()!==cnSaved&&!confirm("放弃未保存的绕过设置？"))return
   busy=true;buttons();$("note").textContent="处理中…"
   try {
     if(a==="key"){
       const t=$("token");t.textContent=t.textContent?"":await run("cat /data/adb/concord-root/secret");setTimeout(()=>t.textContent="",20000);$("note").textContent="";return
     }
     if(a==="panel"){await run(ctl+a);$("note").textContent="";return}
-    if(a==="save"){
+    if(a==="cn-set"||a==="cn-update"){
+      if(mode!=="tproxy")return
+      await run(ctl+(a==="cn-set"?"cn-set "+flags():a))
+    }else if(a==="save"){
       if(!["tun","redir","tproxy"].includes(mode)||!["all","deny","allow"].includes(kind)||![...chosen].every(validPkg))throw Error("应用策略无效")
       await run(ctl+"apps "+mode+" "+value())
     }else if(a!=="status"&&actions.includes(a))await run(ctl+a)
-    $("note").textContent=a==="save"?"已保存应用策略":""
+    $("note").textContent=a==="save"?"已保存应用策略":a==="cn-set"?"已保存绕过设置":a==="cn-update"?"规则已更新":""
     await refresh()
   }catch(e){$("note").textContent=e.message;if(!mode)$("state").textContent="连接失败";else if(a!=="status")await refresh().catch(()=>{})}
   finally{busy=false;buttons()}

@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 printf "%048d\n" 0 >secret
 cp "$base/module/config.yaml" profile.yaml
-D=$PWD; B=true; PREF=8843; TABLE=20883; T=ccord0; CHAIN=CCORD_REDIRECT
+M=$PWD; D=$PWD; B=true; PREF=8843; TABLE=20883; T=ccord0; CHAIN=CCORD_REDIRECT
 sed -n '/^valid()/,/^start() {/p' "$base/module/ctl.sh" | sed '$d' >funcs
 . ./funcs
 fail() { exit 1; }
@@ -65,3 +65,24 @@ printf 'allow\ncom.missing\n' >apps
 if setup_net; then exit 7; fi
 mode=mixed; setup_net
 echo "PASS: UID filtering, shared IDs, saved cleanup, empty allow and Mixed bypass"
+mode=tproxy; echo all >apps; mkdir cn
+awk 'BEGIN{for(i=0;i<1100;i++)printf "1.%d.%d.0/24\n",int(i/256),i%256}' >cn/ipv4-cn-ip
+awk 'BEGIN{for(i=0;i<400;i++)printf "240e:%x::/32\n",i}' >cn/ipv6-cn-ip
+cn_restore() { cat "$1" >>trace; }
+echo "11 builtin" >cn.state; : >trace; setup_net; cleanup
+grep -q -- "-A CCORD_OUT -d 1.0.0.0/8 -g CCN_1" trace
+grep -q -- "-A CCN_240e -d 240e:1::/32 -j RETURN" trace
+grep -q -- "-X CCN_1" trace
+grep -q -- "-A CCN_1 -p udp -j MARK" trace
+echo "10 builtin" >cn.state; : >trace; setup_net; cleanup
+! grep -q CCN_240e trace || exit 8
+cn_fetch() { case "$1" in china.txt) cp cn/ipv4-cn-ip "$2";; *) echo "::/0" >"$2";; esac; }
+alive() { return 1; }
+if (cn_change cn-update); then exit 9; fi
+[ "$(cat cn.state)" = "10 builtin" ]
+cn_fetch() { cp "cn/ipv$fam-cn-ip" "$2"; }
+cn_change cn-update; [ "$(cat cn.state)" = "10 a" ]
+alive() { return 0; }; finish() { :; }; start() { grep -q "10 a" cn.state; }
+if (cn_change cn-set 11); then exit 10; fi
+[ "$(cat cn.state)" = "10 a" ]
+echo "PASS: dual-stack CN buckets, single family, update validation and rollback"

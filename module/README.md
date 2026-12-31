@@ -1,4 +1,4 @@
-# Concord Root 0.3.0 · Android arm64 测试版
+# Concord Root 0.4.0 · Android arm64 测试版
 
 自用目标：一加 Ace 3V / android14-6.1 / Magisk 或 KernelSU。未在手机上实测。
 先停用 NetProxy、其他透明代理、自启服务和 VPN，再在管理器中从本地安装 ZIP 并重启。无需刷入 recovery。模块不更改 SELinux，也不下载可执行文件。
@@ -60,3 +60,10 @@ Zashboard v3.30.0，MIT，来自 https://github.com/Zephyruso/zashboard/releases
 TUN、TProxy、Redir 共用一份名单，Redir 只处理 IPv4 TCP。Mixed 不做自动接管，不显示也不执行名单；手动指定的代理不受限制。
 主用户 UID 10000–99999；共享 UID 的应用一起生效。名单写入 /data/adb/concord-root/apps。安装、卸载或重装应用后重启核心以更新 UID。白名单没有有效应用时拒绝应用，启动时也不会扩大接管范围。
 运行中保存将短暂断开并重启，失败尝试恢复；停止时仅保存。
+
+## TProxy → 绕过
+
+底栏切换页面；应用页在 Mixed 隐藏，绕过页只对 TProxy 开放。两个开关默认关闭。根据实际目的 IP 在打标前匹配，不按域名判断，Fake-IP 不一定匹配。绕过优先于 Concord 内部的代理/拒绝规则。
+数据来自 [gaoyifan/china-operator-ip](https://github.com/gaoyifan/china-operator-ip/tree/ip-lists) 的 china.txt / china6.txt。内置快照可离线使用，手动更新通过 HTTPS curl 同时拉取两份，校验地址和条目数后切换，失败保留旧规则。手动更新的快照优先于包内数据。
+需要相应的 iptables-restore、ip6tables-restore 支持 -n 和 goto；不依赖 ipset。保存开关或更新已启用的规则会重启运行中的服务；停止时保存供下次启动。
+命令：`sh /data/adb/modules/concord_root/ctl.sh cn-info` 查看开关、条数与 UTC 获取时间。`cn-set 10` 仅 IPv4，`01` 仅 IPv6，`11` 全开，`00` 全关；`cn-update` 更新双栈数据。

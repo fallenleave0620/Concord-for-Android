@@ -115,6 +115,91 @@ filter_apps() {
 }
 # Set only one mark bit so netd retains the network ID and permission bits.
 TPMARK=0x40000000/0x40000000
+# One atomic pointer selects both families; use bundled lists until a successful update.
+cn_read() {
+  cnflags=00; cndir=$M/cn
+  if [ -f cn.state ]; then
+    read -r cnflags slot <cn.state || return 1
+    case $slot in a|b) cndir=cn.$slot;; builtin) :;; *) return 1;; esac
+  else slot=builtin; fi
+  case $cnflags in 00|01|10|11) :;; *) return 1;; esac
+}
+cn_validate() {
+  kawk -v f="$1" -F/ '
+    NF!=2 || $2 !~ /^[0-9]+$/ || seen[$0]++ || NR>20000 {exit 1}
+    f==4 {
+      if ($2<8 || $2>32 || split($1,a,"[.]")!=4) exit 1
+      for(i=1;i<=4;i++) if(a[i]!~/^[0-9]+$/ || length(a[i])>3 || a[i]+0>255) exit 1
+    }
+    f==6 {
+      if ($2<16 || $2>128 || $1 !~ /^2[0-9a-fA-F]+:/ || $1~/[^0-9a-fA-F:]|:::|::.*::/ || $1~/[^:]:$/) exit 1
+      n=split($1,a,":"); compact=index($1,"::"); k=0
+      for(i=1;i<=n;i++) if(length(a[i])>4) exit 1; else if(length(a[i])) k++
+      if(length(a[1])!=4 || (compact ? k>=8 : k!=8)) exit 1
+    }
+    END {if (NR < (f==4 ? 1000 : 300)) exit 1}
+  ' "$2"
+}
+cn_restore() { "${tx}-restore" -w 3 -n < "$1"; }
+cn_apply() {
+  cn_read || return 1
+  case "$tf:$cnflags" in 4:1?|6:?1) :;; *) return 0;; esac
+  list="$cndir/ipv$tf-cn-ip"
+  cn_validate "$tf" "$list" || return 1
+  # goto (not jump): a bucket RETURN exits CCORD_OUT; misses still need the mark.
+  kawk -v f="$tf" -v mark="$TPMARK" -v undo="cn$tf.next" '
+    {split($0,a,f==4?"[.]":":"); b=tolower(a[1]); buckets[b]=1; rows[b]=rows[b] "-A CCN_" b " -d " $0 " -j RETURN\n"}
+    END {
+      print "*mangle"; print "*mangle" >undo
+      for (b in buckets) {print "-N CCN_" b; print "-F CCN_" b >undo; print "-X CCN_" b >undo}
+      for (b in buckets) {
+        printf "%s",rows[b]
+        print "-A CCN_" b " -p tcp -j MARK --set-xmark " mark
+        print "-A CCN_" b " -p udp -j MARK --set-xmark " mark
+        print "-A CCORD_OUT -d " b (f==4?".0.0.0/8":"::/16") " -g CCN_" b
+      }
+      print "COMMIT";print "COMMIT" >undo
+    }' "$list" >cn.batch || return 1
+  [ ! -f "cn$tf.undo" ] || return 1
+  cn_restore cn.batch || return 1
+  mv "cn$tf.next" "cn$tf.undo"
+}
+cn_fetch() {
+  command -v curl >/dev/null || { echo "需要支持 HTTPS 的 curl，仍可用内置规则" >&2; return 1; }
+  curl -q -fsS --proto =https --max-time 22 --max-filesize 1048576 -o "$2" "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/$1"
+}
+cn_update() {
+  if [ "$slot" = a ]; then next=b; else next=a; fi
+  mkdir -p "cn.$next" || return 1
+  for fam in 4 6; do
+    file="cn.$next/ipv$fam-cn-ip"; src=china.txt; [ "$fam" != 6 ] || src=china6.txt
+    cn_fetch "$src" "$file" && cn_validate "$fam" "$file" || return 1
+    awk_count=$(kawk 'END {print NR}' "$file") || return 1
+    prior=$(kawk 'END {print NR}' "$cndir/ipv$fam-cn-ip") || return 1
+    [ "$((awk_count*4))" -ge "$((prior*3))" ] || return 1
+  done
+  date -u +%Y-%m-%dT%H:%MZ > "cn.$next/stamp" || return 1
+  slot=$next
+}
+cn_change() {
+  [ "$mode" = tproxy ] || fail "仅 TProxy 支持"
+  cn_read || fail cn.state
+  old="$cnflags $slot"
+  case "$1" in
+    cn-update) cn_update || fail "更新失败，旧规则保留";;
+    cn-set) case "$2" in 00|01|10|11) cnflags=$2;; *) fail flags;; esac;;
+  esac
+  echo "$cnflags $slot" > cn.tmp && mv cn.tmp cn.state || fail write
+  if alive && { [ "$1" != cn-update ] || [ "$cnflags" != 00 ]; }; then
+    finish
+    if ! (start); then
+      echo "$old" >cn.tmp && mv cn.tmp cn.state || fail rollback
+      (start) || fail "已还原配置，服务恢复失败，请查看日志"
+      fail "加载失败，已恢复旧设置"
+    fi
+  fi
+}
+
 tp_family() {
   tf=$1; tx=/system/bin/iptables; tip=127.0.0.1; tn=$lan; tp=7893; td=0.0.0.0/0
   if [ "$tf" = 6 ]; then
@@ -139,6 +224,7 @@ tp_add() {
   filter_apps tm "$to" || return 1
   for dest in $tn; do tm -A "$to" -d "$dest" -j RETURN || return 1; done
   tm -A "$to" -m addrtype --dst-type LOCAL -j RETURN || return 1
+  cn_apply || return 1
   for proto in tcp udp; do
     tm -A "$ti" -p "$proto" -j TPROXY --on-ip "$tip" --on-port "$tp" --tproxy-mark "$TPMARK" || return 1
     tm -A "$to" -p "$proto" -j MARK --set-xmark "$TPMARK" || return 1
@@ -151,6 +237,9 @@ tp_del() {
   if [ -f "tp$tf.out" ]; then
     tout -D 2>/dev/null || :
     if ! tm -S "$to" >/dev/null 2>&1 || { tm -F "$to" && tm -X "$to"; }; then rm -f "tp$tf.out"; fi
+  fi
+  if [ -f "cn$tf.undo" ] && [ ! -f "tp$tf.out" ]; then
+    cn_restore "cn$tf.undo" && rm -f "cn$tf.undo"
   fi
   if [ -f "tp$tf.rule" ]; then trule del 2>/dev/null || :; rm -f "tp$tf.rule"; fi
   if [ -f "tp$tf.route" ]; then troute del 2>/dev/null || :; rm -f "tp$tf.route"; fi
@@ -258,6 +347,11 @@ start() {
   echo "Running $mode ($pid)"
 }
 case "$1" in
+  cn-info)
+    [ "$mode" = tproxy ] && cn_read || fail mode
+    echo "$cnflags"
+    for fam in 4 6; do kawk 'END {print NR}' "$cndir/ipv$fam-cn-ip" || fail list; done
+    cat "$cndir/stamp" || fail stamp;;
   list-apps) [ "$mode" != mixed ] || fail mixed; policy && echo -- && packages || fail "无法读取应用列表";;
   watch)
     while alive && [ "$pid" = "$2" ]; do
@@ -283,6 +377,7 @@ echo $$ > lock/pid
 trap 'rm -f lock/pid; rmdir lock' EXIT
 trap 'exit 1' HUP INT TERM
 case "$1" in
+  cn-update|cn-set) cn_change "$@";;
   apps)
     [ "$mode" != mixed ] && [ "$2" = "$mode" ] || fail "模式已更改，请刷新"
     case "$3" in all|allow|deny) :;; *) fail policy;; esac
