@@ -21,12 +21,15 @@ const document={getElementById:$,createElement:element,querySelectorAll(q){
   return tags.filter(t=>q.split(",").includes(t.tag))
 }}
 const window={scrollTo(){},addEventListener(){}}
-let status="Offline · tun",items={}
+let status="Offline · tun",items={},ipv6="false",share="false",net="ipset：未知\nDNS：<未检测>",fail=""
 const ksu=window.ksu={exec(cmd,options,cb){
   const op=cmd.split("ctl.sh ")[1];calls.push(op)
-  const output={status,
+  if(op==="ipv6-set true"||op==="ipv6-set false")ipv6=op.split(" ")[1]
+  if(op===fail)return window[cb](1,"","失败")
+  if(op==="dns-share-set true"||op==="dns-share-set false")share=op.split(" ")[1]
+  const output={status,"dns-share-get":share,"net-info":net,"ipv6-get":ipv6,"cn-info":"01\n4000\n1200\n2026-12-31",
     "tune-get":JSON.stringify({mode:"inherit",limit:0,margin:0,interval:300,tolerance:0}),
-    pressure:JSON.stringify({rss:2048,peak:-1,available:4096,uptime:100,armed:3,gentle:2,active:0,eased:1,events:["压力缓解"]}),"sub-list":JSON.stringify({items,active:"1"}),metrics:"3720 2048",
+    pressure:JSON.stringify({rss:2048,peak:-1,available:4096,uptime:100,armed:3,gentle:2,active:0,eased:1,events:["压力缓解"]}),"sub-list":JSON.stringify({items,active:"1",fake:true}),metrics:"3720 2048",
     "app-labels":"org.a\t应用甲","list-apps":"deny\nold.missing\n--\norg.a 10002 user\norg.b 10002 system\nsys.low 99 system",
     diagnose:"服务：正常\n路由：已检测到",backups:"20261231T010101-123456789Z-1234\ninvalid;id"}
   window[cb](0,output[op]||"","")
@@ -36,9 +39,35 @@ vm.runInContext(fs.readFileSync("webui/control.js","utf8"),context)
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
 async function test(){
   await tick();assert.equal($("state").textContent,"核心已停止");assert.equal($("welcome").hidden,false)
+  const toggleShare=async checked=>{$("dnsShare").checked=checked;await $("dnsShare").onchange()}
+  const writesShare=()=>calls.filter(op=>op.startsWith("dns-share-set"))
+  assert(!$("dnsShare").checked&&!$("dnsShare").disabled)
+  await toggleShare(true);assert($("dnsShare").checked)
+  await toggleShare(false);assert(!$("dnsShare").checked)
+  assert.deepEqual(writesShare(),["dns-share-set true","dns-share-set false"])
+  share="unknown";await $("refresh").onclick();assert($("dnsShare").disabled)
+  await toggleShare(true);assert.equal(writesShare().length,2)
+  share="false";await $("refresh").onclick()
+  fail="dns-share-set true";await toggleShare(true);assert(!$("dnsShare").checked);fail=""
+  const toggle6=async checked=>{$("ipv6").checked=checked;await $("ipv6").onchange()}
+  const writes6=()=>calls.filter(op=>op.startsWith("ipv6-set"))
+  assert(!$("ipv6").checked&&!$("ipv6").disabled);assert.match($("hint").textContent,/仅 IPv4/)
+  status="Offline · tproxy";await $("refresh").onclick()
+  assert($("cn6").checked&&$("cn6").disabled&&$("warnDNS").hidden)
+  $("cn4").checked=true;$("cn4").onchange();await $("applyCN").onclick();assert(calls.includes("cn-set 11"))
+  await toggle6(true);assert($("ipv6").checked&&$("cn6").checked&&!$("cn6").disabled&&!$("warnDNS").hidden)
+  assert.match($("hint").textContent,/双栈/);await toggle6(false)
+  assert.deepEqual(writes6(),["ipv6-set true","ipv6-set false"])
+  status="Offline · tun";ipv6="unknown";await $("refresh").onclick();assert($("ipv6").disabled)
+  assert.match($("ipv6State").textContent,/读取失败/);await toggle6(true);assert.equal(writes6().length,2)
+  ipv6="false";await $("refresh").onclick()
   $("firstSub").onclick();assert.equal($("formSub").hidden,false);assert.equal($("advanced").open,false);$("cancelSub").onclick()
   const onMore=document.querySelectorAll("[data-go]")[3]
-  onMore.onclick();$("tuning").open=true;$("tuning").ontoggle();await tick()
+  onMore.onclick();assert(!calls.includes("net-info"))
+  await $("refreshNet").onclick();assert.equal($("netInfo").textContent,net)
+  fail="net-info";await $("refreshNet").onclick();assert.match($("netInfo").textContent,/读取失败/);fail=""
+  net="";await $("refreshNet").onclick();assert.match($("netInfo").textContent,/未返回/)
+  $("tuning").open=true;$("tuning").ontoggle();await tick()
   assert.equal($("memMode").value,"inherit");assert($("thresholds").hidden)
   assert.equal($("smartInterval").value,"300")
   $("memMode").value="gentle";$("memMode").onchange();assert(!$("thresholds").hidden)
@@ -58,9 +87,13 @@ async function test(){
   items={1:{host:"example.org",updated:"2026-12-30T00:00:00Z",settings:{Name:"示例"},count:5,usage:{used:0,total:100}}}
   await $("refresh").onclick();assert.equal($("pause").textContent,"恢复代理");assert.equal($("memory").textContent,"2 MiB")
   assert($("tuneSave").disabled);await $("tuneSave").onclick();assert.equal(saves().length,1)
+  assert($("ipv6").disabled);await toggle6(true);assert.equal(writes6().length,2)
+  assert($("dnsShare").disabled);await toggleShare(true);assert.equal(writesShare().length,3)
   assert.match($("summary").textContent,/5 个静态节点/);assert($("cards").children[0].children.some(x=>x.tag==="progress"))
   status="Online · tun · PID 42";await $("pause").onclick();assert(calls.includes("resume"))
   assert($("tuneSave").disabled);await $("tuneSave").onclick();assert.equal(saves().length,1)
+  assert.match($("routeInfo").textContent,/仅 IPv4/);assert($("ipv6").disabled);await toggle6(true);assert.equal(writes6().length,2)
+  assert($("dnsShare").disabled);await toggleShare(true);assert.equal(writesShare().length,3)
   const tabs=document.querySelectorAll("[data-go]");assert.equal(tabs.length,4);tabs[2].onclick();await tick()
   $("query").value="应用甲";$("query").oninput();$("selectMatches").onclick()
   assert.equal(vm.runInContext("value()",context),"deny old.missing org.a org.b")
@@ -68,6 +101,6 @@ async function test(){
   await vm.runInContext('tool("diagnose")',context);$("filter").value="路由";$("filter").oninput();assert.equal($("report").textContent,"路由：已检测到")
   await vm.runInContext('tool("backups")',context);assert.equal($("versions").children.length,1)
   status="Online · mixed · PID 43";await $("refresh").onclick();assert($("pause").hidden&&$("appEditor").hidden)
-  console.log("PASS: WebUI onboarding, metrics, pause, subscription usage, app selection, diagnostics, backups, tuning and pressure")
+  console.log("PASS: WebUI shared DNS, net-info, IPv6, onboarding, metrics, pause, subscription usage, app selection, diagnostics, backups, tuning and pressure")
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

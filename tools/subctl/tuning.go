@@ -88,17 +88,21 @@ func runTuning(args []string) (tuning, error) {
 	if err = patch.Encode(map[string]tuning{"tuning": next}); err != nil {
 		return tuning{}, err
 	}
-	patchSettings(d.document.Content[0], &patch)
+	return next, d.writePatch(root, &patch)
+}
+
+func (d diskState) writePatch(root string, patch *yaml.Node) error {
+	patchSettings(d.document.Content[0], patch)
 	data, err := yaml.Marshal(&d.document)
 	if err != nil {
-		return tuning{}, err
+		return err
 	}
 	path := filepath.Join(root, settingsFile)
 	old, err := regular(path)
 	if err != nil || sha256.Sum256(old) != d.digests[settingsFile] {
-		return tuning{}, badState
+		return badState
 	}
-	return next, atomicStateFile(path, data)
+	return atomicStateFile(path, data)
 }
 
 func loadTuning() (tuning, error) {

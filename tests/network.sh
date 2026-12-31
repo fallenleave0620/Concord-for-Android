@@ -16,14 +16,39 @@ M=$PWD; D=$PWD; B=true; PREF=8843; TABLE=20883; T=ccord0; CHAIN=CCORD_REDIRECT
 ROOT=$PWD; R=$PWD; LOG=$ROOT/logs; L=$LOG; mkdir -p "$LOG" "$ROOT/rules"
 for file in "$base"/concord/scripts/*.sh; do . "$file"; done
 fail() { exit 1; }
-ip() { echo "ip $*" >>trace; }
-tm() { echo "$tf $*" >>trace; [ "$tf:$*" != "${reject:-}" ]; }
+cn_set_bin() { return 1; }
+mock_check() {
+  if [ "$1" = "${reject:-}" ]; then
+    [ -z "${inject_detail:-}" ] || echo private-detail >&2
+    return 1
+  fi
+}
+ip() { echo "ip $*" >>trace; mock_check "ip:$*"; }
+tm() {
+  echo "$tf $*" >>trace
+  case "${no_addrtype:-}:$*" in true:*"-m addrtype "*) return 1;; esac
+  mock_check "$tf:$*"
+}
 ipt() { echo "nat $*" >>trace; }
 echo custom >rules/GeoSite.dat; echo custom >rules/geoip.metadb
 stage_rules tun; cmp rules/GeoSite.dat "$H/GeoSite.dat"; cmp rules/geoip.metadb "$H/geoip.metadb"
 : >rules/GeoSite.dat
 if stage_rules tun 2>/dev/null; then exit 9; fi
 rm rules/GeoSite.dat rules/geoip.metadb
+for mode in tun tproxy; do
+  echo "00 builtin" >cn.state; : >trace
+  render "$mode"
+  [ "$(grep -c "ipv6: false" candidate.yaml)" = 2 ]
+  ! grep -q "7894" candidate.yaml || exit 13
+  setup_net
+  changed_hooks=; hook_action=-D; [ "$mode" != tun ] || hook_action=del; switch_hooks
+  hook_action=-I; [ "$mode" != tun ] || hook_action=add; switch_hooks
+  cleanup
+  if grep -Eq "ip -6 |^6 " trace; then exit 14; fi
+  grep -q "ip -4 rule add" trace
+done
+echo "PASS: default IPv4-only TUN and TProxy, listener, DNS, pause, resume and cleanup"
+echo true >ipv6; : >trace
 for mode in tun mixed redir tproxy; do
   if [ "$mode" = tproxy ]; then
     rm cn.state internal/rules/geoip.metadb
@@ -52,7 +77,10 @@ done
 mode=tproxy
 setup_net
 [ "$(grep -c -- "-j TPROXY" trace)" = 4 ]
+[ "$(grep -c -- "-m addrtype --dst-type LOCAL" trace)" = 2 ]
+! grep -q -- "-o lo" trace || exit 18
 for family in 4 6; do
+  grep -q "^$family -I INPUT -i lo -m mark --mark $TPMARK -j MARK --set-xmark 0x0/0x40000000" trace
   grep -q "^$family -I OUTPUT -m owner --uid-owner 10000-99999" trace
   grep -q "^ip -$family rule add pref 8844" trace
 done
@@ -66,7 +94,45 @@ if setup_net; then exit 3; fi
 cleanup
 grep -q "4 -D OUTPUT" trace
 ! grep -q "6 -X CCORD_IN" trace || exit 4
-[ -z "$(ls tp* 2>/dev/null)" ]
+[ -z "$(ls tp[46].* 2>/dev/null)" ]
+grep -Fxq 'IPv6：无法创建 mangle 入站链 CCORD_IN' tproxy.error
+unset reject
+: >trace
+no_addrtype=true
+setup_net
+test ! -e tproxy.error
+for family in 4 6; do
+  grep -Fxq "$family -A CCORD_OUT -m addrtype --dst-type LOCAL -j RETURN" trace
+  grep -Fxq "$family -A CCORD_OUT -o lo -j RETURN" trace
+done
+cleanup
+reject='4:-A CCORD_OUT -o lo -j RETURN'
+if setup_net 2>diagnostic; then exit 15; fi
+cleanup
+grep -Fxq 'IPv4：本机地址绕过失败（addrtype LOCAL 和回环接口 lo 均不可用）' tproxy.error
+unset no_addrtype reject
+inject_detail=true
+for step in DNS TPROXY MARK route fwmark INPUT PREROUTING OUTPUT; do
+  case "$step" in
+    DNS) reject='4:-A CCORD_OUT -p udp --dport 53 -j RETURN';;
+    TPROXY) reject="4:-A CCORD_IN -p tcp -j TPROXY --on-ip 127.0.0.1 --on-port 7893 --tproxy-mark $TPMARK";;
+    MARK) reject="4:-A CCORD_OUT -p udp -j MARK --set-xmark $TPMARK";;
+    route) reject='ip:-4 route add local 0.0.0.0/0 dev lo table 20884'; step=20884;;
+    fwmark) reject="ip:-4 rule add pref 8844 fwmark $TPMARK lookup 20884";;
+    INPUT) reject="4:-I INPUT -i lo -m mark --mark $TPMARK -j MARK --set-xmark 0x0/0x40000000";;
+    PREROUTING) reject="4:-I PREROUTING -i lo -m mark --mark $TPMARK -j CCORD_IN";;
+    OUTPUT) reject='4:-I OUTPUT -m owner --uid-owner 10000-99999 -j CCORD_OUT';;
+  esac
+  if setup_net 2>diagnostic; then exit 16; fi
+  cleanup
+  grep -q "^IPv4：.*$step" tproxy.error
+  grep -q private-detail diagnostic
+  ! grep -q private-detail tproxy.error || exit 17
+  [ -z "$(ls tp[46].* 2>/dev/null)" ]
+done
+unset reject inject_detail
+setup_net; cleanup; test ! -e tproxy.error
+echo "PASS: dynamic local bypass, per-stage diagnostics, rollback and recovery"
 : >trace
 mode=mixed; setup_net; cleanup
 [ ! -s trace ]
@@ -109,6 +175,14 @@ awk 'BEGIN{for(i=0;i<1100;i++)printf "1.%d.%d.0/24\n",int(i/256),i%256}' >intern
 awk 'BEGIN{for(i=0;i<400;i++)printf "240e:%x::/32\n",i}' >internal/rules/ipv6-cn-ip
 cn_restore() { cat "$1" >>trace; }
 echo "11 builtin" >cn.state; : >trace; setup_net; cleanup
+awk '
+  /^[46] -A CCORD_OUT -p (tcp|udp) --dport 53 -j RETURN$/ { dns[$1,$5]++ }
+  /-g CCN_|-j MARK/ {
+    if ($1 == 4 || $1 == 6) fam=$1
+    if (dns[fam,"tcp"] != 1 || dns[fam,"udp"] != 1) exit 1
+  }
+  /^[46] -A CCORD_OUT/ { fam=$1 }
+' trace
 grep -q -- "-A CCORD_OUT -d 1.0.0.0/8 -g CCN_1" trace
 grep -q -- "-A CCN_240e -d 240e:1::/32 -j RETURN" trace
 grep -q -- "-X CCN_1" trace
@@ -127,6 +201,7 @@ if (cn_change cn-set 11); then exit 10; fi
 echo "PASS: dual-stack CN buckets, single family, update validation and rollback"
 
 (
+  dns_install(){ :; }; dns_drop(){ :; } # Covered separately in dns.sh
   alive() { return 0; }; ready() { return 0; }
   echo all >apps; echo "00 builtin" >cn.state
   for mode in tun redir tproxy; do

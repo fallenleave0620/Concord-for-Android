@@ -36,5 +36,5 @@ pre#report{font:13px/1.65 monospace;white-space:pre-wrap;max-height:46vh;overflo
 #tuneMessage,#pressureMessage{color:var(--accent);overflow-wrap:anywhere}
 .memGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;color:var(--sub);font-size:13px}
 .memGrid div{padding:12px;background:var(--soft);border-radius:16px}.memGrid strong{display:block;color:var(--text);font-size:16px;overflow-wrap:anywhere}
-#pressureEvents{max-height:32vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 system-ui;user-select:text}
+#pressureEvents,#netInfo{max-height:32vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 system-ui;user-select:text}
 @media(max-width:390px){header h1{font-size:clamp(16px,5vw,20px)}header button{white-space:nowrap}}

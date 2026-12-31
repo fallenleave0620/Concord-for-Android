@@ -173,7 +173,9 @@ func aggregateMode(db DB, mode string) string {
 					pol.add(k, entries[k])
 					// Without a dedicated proxy resolver, retain the source’s normal split DNS for node lookups.
 					if key == "nameserver-policy" && absent(d["proxy-server-nameserver"]) && d["proxy-server-nameserver-policy"] == nil {
-						policiesProxy.add(k, entries[k])
+						if direct := bootstrapServers(entries[k]); direct != nil {
+							policiesProxy.add(k, direct)
+						}
 					}
 				}
 			}
@@ -183,10 +185,7 @@ func aggregateMode(db DB, mode string) string {
 				dns["fake-ip-filter"] = append(arr(dns["fake-ip-filter"]), v)
 			}
 		}
-		servers := d["proxy-server-nameserver"]
-		if absent(servers) {
-			servers = d["nameserver"]
-		}
+		servers := nodeResolvers(d)
 		names := map[string]string{}
 		exclude := exclusions(p.Exclude)
 		nodes := exclude.nodes(m["proxies"])
@@ -233,12 +232,9 @@ func aggregateMode(db DB, mode string) string {
 	}
 	if len(policiesProxy.order) > 0 {
 		dns["proxy-server-nameserver-policy"] = policiesProxy
-		if absent(dns["proxy-server-nameserver"]) {
-			dns["proxy-server-nameserver"] = dns["nameserver"]
-			if absent(dns["proxy-server-nameserver"]) {
-				dns["proxy-server-nameserver"] = dnsOf(defaults())["proxy-server-nameserver"]
-			}
-		}
+	}
+	if len(policiesProxy.order) > 0 || len(providers) > 0 {
+		dns["proxy-server-nameserver"] = nodeResolvers(dns)
 	}
 	base := routingDefaults(mode)
 	for k, v := range obj(base["rule-providers"]) {
@@ -280,7 +276,7 @@ func aggregateMode(db DB, mode string) string {
 		})
 	}
 	selector := object{"name": "Proxy", "type": "select", "proxies": append(choices, "DIRECT")}
-	out := object{"mode": "rule", "ipv6": true, "profile": object{"store-selected": true}, "dns": dns, "proxies": proxies, "proxy-groups": append([]any{selector}, groups...), "rules": base["rules"]}
+	out := object{"mode": "rule", "ipv6": false, "profile": object{"store-selected": true}, "dns": dns, "proxies": proxies, "proxy-groups": append([]any{selector}, groups...), "rules": base["rules"]}
 	if len(proxies) == 0 {
 		delete(out, "proxies")
 	}

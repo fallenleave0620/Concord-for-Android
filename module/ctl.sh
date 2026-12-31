@@ -13,6 +13,7 @@ D=$R
 cd "$D" || exit 1
 fail() { echo "Concord: $*" >&2; exit 1; }
 
+. "$M/internal/scripts/dns.sh" || fail "Missing DNS helper"
 load_scripts() {
   . "$M/internal/scripts/apps.sh" || return 1
   . "$M/internal/scripts/network.sh" || return 1
@@ -27,6 +28,9 @@ load_scripts || fail "Incomplete control scripts"
 # Diagnostics must work even when migration or snapshot export failed.
 case "${1:-}" in
   pressure) . "$M/internal/scripts/pressure.sh" || exit 1; pressure; exit $?;;
+  net-info) net_info; exit $?;;
+  dns-share-get) exec "$M/internal/bin/subctl" dns-share-get "$ROOT";;
+  ipv6-get) exec "$M/internal/bin/subctl" ipv6-get "$ROOT";;
   tune-get) exec "$M/internal/bin/subctl" tune-get "$ROOT";;
   metrics) metrics; exit $?;;
   diagnose) mode=unknown; if [ -s mode ]; then read -r mode < mode || mode=unknown; fi; diagnose; exit $?;;
@@ -118,6 +122,18 @@ case "$1" in
   pause|resume) toggle_proxy "$1";;
   stop) finish; echo Stopped;;
   reap) if [ "$(cat pid 2>/dev/null)" = "$2" ]; then echo "$(date) reap pid=$2 reason=$3" >>"$L/boot.log"; finish; fi;;
+  dns-share-set)
+    [ "$#" -eq 2 ] || fail "缺少 DNS 共享选项"
+    case "$2" in true|false) :;; *) fail "选项无效";; esac
+    if alive || [ -e running ] || [ -e paused ]; then fail "请先停止核心"; fi
+    "$M/internal/bin/subctl" dns-share-set "$ROOT" "$2" || fail "无法保存系统 DNS 设置"
+    "$M/internal/bin/subctl" state-export "$ROOT" "$R" || fail "请检查配置并重启服务";;
+  ipv6-set)
+    [ "$#" -eq 2 ] || fail "缺少 IPv6 参数"
+    case "$2" in true|false) :;; *) fail "IPv6 参数无效";; esac
+    if alive || [ -e running ] || [ -e paused ]; then fail "请先停止核心，再修改 IPv6"; fi
+    "$M/internal/bin/subctl" ipv6-set "$ROOT" "$2" || fail "配置无效，IPv6 未保存"
+    "$M/internal/bin/subctl" state-export "$ROOT" "$R" || fail "已保存，请检查配置并重启服务";;
   tune-set)
     [ "$#" -eq 2 ] || fail "缺少调优配置"
     if alive || [ -e running ] || [ -e paused ]; then fail "请先停止核心，再保存调优参数"; fi
@@ -131,7 +147,7 @@ case "$1" in
   check)
     (
       D=$(mktemp -d "$R/check.XXXXXX") || exit 1
-      trap 'rm -f "$D"/mode "$D"/secret "$D"/apps "$D"/cn.state "$D"/subs.json "$D"/profile.yaml "$D"/tuning.json "$D"/.state-revision "$D"/sub.body "$D"/sub.check.yaml; rmdir "$D"' EXIT
+      trap 'rm -f "$D"/mode "$D"/secret "$D"/apps "$D"/cn.state "$D"/subs.json "$D"/profile.yaml "$D"/tuning.json "$D"/shared-dns "$D"/ipv6 "$D"/.state-revision "$D"/sub.body "$D"/sub.check.yaml; rmdir "$D"' EXIT
       cd "$D" && "$M/internal/bin/subctl" state-export "$ROOT" "$D" &&
         read -r mode < mode && render "$mode" check
     ) >"$L/check.log" 2>&1 || fail "配置校验失败，请查看校验日志";;

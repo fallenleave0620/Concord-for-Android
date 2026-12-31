@@ -26,7 +26,7 @@ cat input
 MOCK
 chmod +x curl; export PATH="$d:$PATH"
 change(){ sub_change "$1" "$(printf %s "$2" | base64 | tr -d "\n")"; }
-printf "%s\n" "proxies: [{name: HK01, type: socks5, server: hk.example, port: 443}]" "rules: [MATCH]" "dns: {nameserver: [10.0.0.1]}" >input
+printf "%s\n" "proxies: [{name: HK01, type: socks5, server: hk.example, port: 443}]" "rules: [MATCH]" "dns: {ipv6: true, nameserver: [10.0.0.1]}" >input
 change save '{"Name":"A","URL":"https://example.invalid/abc"}'
 id=$(jq -r ".Items|keys[0]" subs.json)
 req=$(printf '{"ID":"%s"}' "$id")
@@ -45,6 +45,10 @@ touch noinfo
 change update "$req"
 list | jq -e '.items[] | has("usage") | not' >/dev/null
 change select "$req";render tun;grep -q 10.0.0.1 candidate.yaml
+test "$(grep -c "ipv6: false" candidate.yaml)" = 2
+echo true >ipv6; render tun
+test "$(grep -c "ipv6: true" candidate.yaml)" = 2
+echo false >ipv6
 grep -q GEOIP,CN,DIRECT candidate.yaml
 render tproxy; grep -q RULE-SET,cc-v4 candidate.yaml; grep -q RULE-SET,cc-v6 candidate.yaml
 ! grep -q GEOIP candidate.yaml || exit 6

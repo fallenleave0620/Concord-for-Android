@@ -13,7 +13,9 @@ let serial=0,mode="",online=false,kind="all",only=false,busy=false,saved="",grou
 const $=id=>document.getElementById(id)
 let paused=false, libraryReady=false
 const labelMode={tun:"TUN",tproxy:"TProxy",redir:"Redir",mixed:"Mixed"}
-const hints={tun:"推荐 · 双栈 TCP / UDP，使用虚拟网卡",tproxy:"双栈 TCP / UDP，可提前绕过国内 IP，需要内核支持",redir:"仅代理 IPv4 TCP，不接管 UDP 和 IPv6",mixed:"不自动接管，在应用中手动设置 HTTP / SOCKS5 127.0.0.1:7890"}
+let ipv6=null,dnsShare=null
+const stack=()=>ipv6===null?"IP 版本未知":ipv6?"双栈":"仅 IPv4"
+const hints={get tun(){return `推荐 · ${stack()} TCP / UDP，使用虚拟网卡`},get tproxy(){return `${stack()} TCP / UDP，可提前绕过国内 IP，需要内核支持`},redir:"仅代理 IPv4 TCP，不接管 UDP 和 IPv6",mixed:"不自动接管，在应用中手动设置 HTTP / SOCKS5 127.0.0.1:7890"}
 function duration(sec){
   if(!Number.isFinite(sec)||sec<0)return "—"
   return sec<60?"不足 1 分钟":(sec>=3600?Math.floor(sec/3600)+" 小时 ":"")+Math.floor(sec%3600/60)+" 分钟"
@@ -53,7 +55,7 @@ const dnsKeys=["Mode","Respect","Servers","Defaults","Fallback","Direct","Range"
 const enc=o=>btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),n=>String.fromCharCode(n)).join(""))
 function warnDNS(){
  const fake=library.fake
- $("warnDNS").hidden=!(mode==="tproxy"&&fake&&cnSaved&&cnSaved!=="00")
+ $("warnDNS").hidden=!(mode==="tproxy"&&fake&&(cnSaved[0]==="1"||(ipv6&&cnSaved[1]==="1")))
 }
 function cards(){
  const box=$("cards");box.replaceChildren()
@@ -138,7 +140,7 @@ $("saveSub").onclick=()=>{
 }
 let page="home", cnSaved=""
 const tabs=[...document.querySelectorAll("[data-go]")]
-const flags=()=>Number($("cn4").checked).toString()+Number($("cn6").checked)
+const flags=()=>Number($("cn4").checked).toString()+(ipv6?Number($("cn6").checked):cnSaved[1]||"0")
 function showPage(next){
   for(const b of tabs)b.setAttribute("aria-current",next===b.dataset.go?"page":"false")
   for(const p of document.querySelectorAll("[data-page]"))p.hidden=p.id!==next
@@ -169,6 +171,22 @@ for(const b of document.querySelectorAll("[data-link]"))b.onclick=()=>{
 $("syncAll").onclick=()=>subOp("all")
 $("firstSub").onclick=()=>{navigate("subs");editSub("")}
 $("pause").onclick=()=>act(paused?"resume":"pause")
+function toggleSetting(id,current,action){
+  const next=$(id).checked
+  $(id).checked=current===true
+  if(next!==current)return act(action,next)
+}
+$("ipv6").onchange=()=>toggleSetting("ipv6",ipv6,"ipv6-set")
+$("dnsShare").onchange=()=>toggleSetting("dnsShare",dnsShare,"dns-share-set")
+$("refreshNet").onclick=async()=>{
+  if(busy)return
+  busy=true;buttons()
+  const info=$("netInfo")
+  info.textContent="正在读取…"
+  try{info.textContent=await run(ctl+"net-info")||"未返回检测结果，请刷新重试"}
+  catch{info.textContent="读取失败，无法确认内核扩展与 DNS 状态，请刷新重试"}
+  finally{busy=false;buttons()}
+}
 for(const id of ["cn4","cn6"])$(id).onchange=buttons
 $("applyCN").onclick=()=>act("cn-set")
 $("updateCN").onclick=()=>act("cn-update")
@@ -177,6 +195,10 @@ function buttons(){
   const readyCN=mode==="tproxy"&&!!cnSaved
   document.querySelectorAll("button,input,textarea,select").forEach(b=>b.disabled=busy||b.dataset.locked==="1")
   $("syncAll").disabled=$("updateAll").disabled=$("addSub").disabled=$("saveSub").disabled=busy||!libraryReady
+  $("ipv6").disabled=busy||!mode||online||paused||ipv6===null
+  $("dnsShare").disabled=busy||!mode||online||paused||dnsShare===null
+  $("cn4").disabled=busy||paused||!readyCN
+  $("cn6").disabled=busy||paused||!readyCN||!ipv6
   $("applyCN").disabled=busy||!readyCN||flags()===cnSaved
   $("updateCN").disabled=busy||!readyCN||flags()!==cnSaved
   $("save").disabled=busy||saved===value()||(kind==="allow"&&!groups.some(g=>+g.uid>=10000&&g.names.some(p=>chosen.has(p))))
@@ -494,11 +516,22 @@ async function tool(action,id){
 }
 for(const b of document.querySelectorAll("[data-tool]"))b.onclick=()=>tool(b.dataset.tool)
 $("logType").onchange=()=>tool("log")
+async function readSetting(id,command){
+  const setting=await run(ctl+command).catch(()=>"")
+  const value=setting==="true"?true:setting==="false"?false:null
+  $(id).checked=value===true
+  $(id+"State").textContent=value===null?"读取失败，请刷新后重试":(value?"已开启":"已关闭")+(online?" · 请先停止核心再修改":" · 切换即保存，下次启动生效")
+  return value
+}
 async function refresh(){
-  mode="";online=false;cnSaved=""
+  mode="";online=false;cnSaved="";ipv6=dnsShare=null
+  $("netInfo").textContent="点击刷新查看本机检测结果"
+  $("dnsShareState").textContent="状态未知"
   const [status,current,pid,mark]=(await run(ctl+"status")).split(" · ")
-  if(!Object.prototype.hasOwnProperty.call(hints,current))throw Error("无法识别当前模式")
+  if(!["Online","Offline"].includes(status)||!Object.prototype.hasOwnProperty.call(hints,current))throw Error("无法识别当前模式")
   mode=current;online=status==="Online";paused=online&&mark==="Paused"
+  ipv6=await readSetting("ipv6","ipv6-get")
+  dnsShare=await readSetting("dnsShare","dns-share-get")
   $("state").textContent=paused?"已暂停接管":online?"核心运行中":"核心已停止"
   $("light").classList.toggle("on",online);$("light").classList.toggle("paused",paused)
   $("detail").textContent=[labelMode[mode],pid].filter(Boolean).join(" · ")
@@ -519,7 +552,7 @@ async function refresh(){
     const [bits,n4,n6,date]=(await run(ctl+"cn-info")).split(/\r?\n/)
     if(!/^[01]{2}$/.test(bits)||!date)throw Error("规则信息读取失败")
     cnSaved=bits;$("cn4").checked=bits[0]==="1";$("cn6").checked=bits[1]==="1"
-    $("n4").textContent=`ipv4-cn-ip · ${n4} 段`;$("n6").textContent=`ipv6-cn-ip · ${n6} 段`
+    $("n4").textContent=`ipv4-cn-ip · ${n4} 段`;$("n6").textContent=`ipv6-cn-ip · ${n6} 段`+(ipv6?"":" · 保留选择，仅开启 IPv6 时生效")
     $("stamp").textContent="获取时间 · "+date;$("applyCN").textContent=online?"保存并重启服务":"保存 · 下次启动生效"
   }
   libraryReady=false
@@ -528,7 +561,9 @@ async function refresh(){
     $("summary").textContent=$("subCount").textContent="订阅库读取失败";$("recent").textContent="";$("dnsText").textContent="—"; $("note").textContent="无法读取订阅库，请检查 subctl 和数据文件" }
   if(["tun","redir","tproxy"].includes(mode)){load(await run(ctl+"list-apps"));$("policyText").textContent=kind==="all"?"全部应用 ›":(kind==="deny"?"黑名单":"白名单")+" · "+chosen.size+" 包 ›";$("save").textContent=online?"保存并重启服务":"保存 · 下次启动生效"}
 }
-async function act(a){
+async function act(a,next){
+  const setting=a==="ipv6-set"?"IPv6":a==="dns-share-set"?"共享系统 DNS":""
+  if(setting&&(!mode||online||paused||(a==="ipv6-set"?ipv6:dnsShare)===null||typeof next!=="boolean"))return
   if(busy)return
   if(paused&&!["resume","panel","key","stop","status"].includes(a)){$("note").textContent="已暂停接管，请先恢复代理或停止服务。";return}
   if(!["key","panel","save"].includes(a)&&mode!=="mixed"&&saved&&value()!==saved&&!confirm("放弃未保存的应用名单更改？"))return
@@ -539,14 +574,16 @@ async function act(a){
       const t=$("token");t.textContent=t.textContent?"":await run(ctl+"key");setTimeout(()=>t.textContent="",20000);$("note").textContent="";return
     }
     if(a==="panel"){await run(ctl+a);$("note").textContent="";return}
-    if(a==="cn-set"||a==="cn-update"){
+    if(setting){
+      await run(ctl+a+" "+(next?"true":"false"))
+    }else if(a==="cn-set"||a==="cn-update"){
       if(mode!=="tproxy")return
       await run(ctl+(a==="cn-set"?"cn-set "+flags():a))
     }else if(a==="save"){
       if(!["tun","redir","tproxy"].includes(mode)||!["all","deny","allow"].includes(kind)||![...chosen].every(validPkg))throw Error("应用策略无效")
       await run(ctl+"apps "+mode+" "+value())
     }else if(a!=="status"&&actions.includes(a))await run(ctl+a)
-    $("note").textContent=a==="save"?"已保存应用策略":a==="cn-set"?"已保存绕过设置":a==="cn-update"?"规则已更新":""
+    $("note").textContent=setting?`已保存 ${setting} 设置，下次启动生效`:a==="save"?"已保存应用策略":a==="cn-set"?"已保存绕过设置":a==="cn-update"?"规则已更新":""
     await refresh()
   }catch(e){$("note").textContent=e.message;if(!mode)$("state").textContent="连接失败，请到更多查看诊断";else if(a!=="status")await refresh().catch(()=>{})}
   finally{busy=false;buttons()}

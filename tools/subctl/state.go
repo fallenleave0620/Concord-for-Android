@@ -114,7 +114,7 @@ func stateTree(n *yaml.Node, section string) bool {
 		seen := map[string]bool{}
 		for i := 0; i < len(n.Content); i += 2 {
 			k := n.Content[i]
-			if section == "bypass" && n.Content[i+1].ShortTag() != "!!bool" {
+			if (section == "bypass" || (section == "" && (k.Value == "ipv6" || k.Value == "shared-dns"))) && n.Content[i+1].ShortTag() != "!!bool" {
 				return false
 			}
 			if section == "cn" && k.Value == "flags" && n.Content[i+1].ShortTag() != "!!str" {

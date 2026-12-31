@@ -31,9 +31,19 @@ test ! -e "$tmp/root/runtime/mode"
 mv "$tmp/saved-mode" "$tmp/root/runtime/mode"
 control pressure | grep -q "available"
 control tune-get | grep -q inherit
+test "$(control ipv6-get)" = false
+test "$(control dns-share-get)" = false
+control dns-share-set true
+test "$(control dns-share-get)" = true
+control net-info | grep -q "DNS 接管"
+control ipv6-set true
+grep -qx true "$tmp/root/runtime/ipv6"
+test "$(control ipv6-get)" = true
+if control ipv6-set invalid 2>/dev/null; then exit 1; fi
 tune=$(printf '%s' '{"mode":"gentle","limit":512,"margin":64,"interval":180,"tolerance":30}' | base64 | tr -d '\n')
 control tune-set "$tune"
 control tune-get | grep -q gentle
+test "$(control ipv6-get)" = true
 grep -q gentle "$tmp/root/runtime/tuning.json"
 cmp concord/defaults/config.yaml "$tmp/root/config.yaml"
 if control tune-set invalid 2>/dev/null; then exit 1; fi
@@ -45,6 +55,7 @@ control tune-get | grep -q off
 control backups | grep -Fxq "$id"
 sed -i "s/^mode: mixed$/mode: tun/" "$tmp/root/settings.yaml"
 touch "$tmp/root/runtime/running"
+if control ipv6-set false 2>/dev/null; then exit 1; fi
 if control tune-set "$tune" 2>/dev/null; then exit 1; fi
 control tune-get | grep -q off
 if control restore "$id" 2>/dev/null; then exit 1; fi

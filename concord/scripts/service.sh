@@ -6,18 +6,22 @@ listening() {
   for sock in /proc/"$pid"/fd/*; do readlink "$sock"; done |
     sed -n "s/^socket:\[\([0-9]*\)\]$/\1/p" > sockets
   proto=${2:-tcp}; state=0A; [ "$proto" != udp ] || state=07
-  kawk -v state="$state" -v p=":$hex" 'NR==FNR { a[$1]=1; next } $4==state && $2 ~ (p "$") && ($10 in a) {ok=1} END {exit !ok}' sockets /proc/net/$proto /proc/net/${proto}6
+  set -- sockets /proc/net/"$proto"
+  [ ! -r "/proc/net/${proto}6" ] || set -- "$@" "/proc/net/${proto}6"
+  kawk -v state="$state" -v p=":$hex" 'NR==FNR { a[$1]=1; next } $4==state && $2 ~ (p "$") && ($10 in a) {ok=1} END {exit !ok}' "$@"
 }
 ready() {
   listening 9090 && listening 7890 || return 1
   case $mode in
-    tun) [ -e /sys/class/net/ccord0 ];;
-    tproxy) listening 7893 && listening 7893 udp && listening 7894 && listening 7894 udp;;
+    tun) listening 1053 && listening 1053 udp && [ -e /sys/class/net/ccord0 ];;
+    tproxy) listening 1053 && listening 1053 udp && listening 7893 && listening 7893 udp || return 1
+      if ipv6_enabled; then listening 7894 && listening 7894 udp; fi;;
     redir) listening 7892;;
     mixed) return 0;;
   esac
 }
 finish() {
+  dns_drop || echo "DNS 清理失败" >&2
   cleanup
   if alive; then
     kill "$pid" 2>/dev/null
@@ -48,8 +52,9 @@ toggle_proxy() {
   trap '' HUP INT TERM
   if switch_hooks && alive; then
     if [ "$1" = pause ]; then
-      if true > paused; then echo Paused; return 0; fi
-    elif rm -f paused; then echo Resumed; return 0; fi
+      if dns_drop && true > paused; then echo Paused; return 0; fi
+    elif dns_install && rm -f paused; then echo Resumed; return 0; fi
+    finish; fail "DNS 切换失败，已停止服务"
   fi
   if ! restore_hooks || ! alive; then
     finish; fail "接管切换失败，已停止服务"
@@ -87,6 +92,7 @@ start() {
       if pidof "$other" >/dev/null 2>&1; then fail "Stop $other first"; fi
     done
   fi
+  dns_drop || fail "DNS 旧规则未清理"
   cleanup
   rm -f paused || fail "Cannot clear pause state"
   if [ "$mode" = tun ] && [ -e /sys/class/net/ccord0 ]; then fail "ccord0 occupied"; fi
@@ -100,10 +106,22 @@ start() {
   pid=$!; echo "$pid" > pid
   n=0
   until alive && ready; do
-    if ! kill -0 "$pid" 2>/dev/null || [ "$n" -ge 35 ]; then finish; fail "Startup failed: $L/core.log"; fi
+    if ! kill -0 "$pid" 2>/dev/null || [ "$n" -ge 35 ]; then
+      [ "$mode" != tproxy ] || echo "核心异常退出或 1053、7893、双栈 7894 监听未就绪，请检查端口和核心日志" >tproxy.error
+      finish; fail "Startup failed: $L/core.log"
+    fi
     sleep 1; n=$((n+1))
   done
-  if ! setup_net || ! alive; then finish; fail "Routing failed; stopped"; fi
+  if ! setup_net || ! alive; then
+    finish
+    if [ "$mode" = tproxy ] && [ -s tproxy.error ]; then fail "$(head -n 1 tproxy.error)"; fi
+    fail "Routing failed; stopped"
+  fi
+  if ! dns_install; then
+    reason="DNS 接管失败：检查 nat REDIRECT、owner 和 IPv6 REJECT"
+    [ "$mode" != tproxy ] || echo "$reason" >tproxy.error
+    finish; fail "$reason"
+  fi
   echo "$mode" > running
   launch watch-exec "$pid" </dev/null >>"$L/boot.log" 2>&1 &
   watcher=$!; sleep 1

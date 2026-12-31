@@ -39,8 +39,10 @@ EOF
     cat >> "$dest" <<EOF
 listeners:
   - {name: tp4, type: tproxy, listen: "127.0.0.1", port: "7893", udp: true}
-  - {name: tp6, type: tproxy, listen: "::1", port: "7894", udp: true}
 EOF
+    if ipv6_enabled; then
+      echo '  - {name: tp6, type: tproxy, listen: "::1", port: "7894", udp: true}' >> "$dest" || return 1
+    fi
   fi
   cat "$src" >> "$dest" && "$B" -t -c "$D/$dest"
 }

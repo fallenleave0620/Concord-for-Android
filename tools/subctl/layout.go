@@ -25,6 +25,8 @@ const (
 )
 
 type settings struct {
+	SharedDNS  *bool   `yaml:"shared-dns,omitempty"`
+	IPv6       *bool   `yaml:"ipv6,omitempty"`
 	Tuning     *tuning `yaml:"tuning,omitempty"`
 	Mode       string
 	Apps       appSettings
@@ -41,8 +43,10 @@ func (s rootState) settings() settings {
 }
 
 type diskState struct {
-	tuning  tuning
-	digests map[string][sha256.Size]byte
+	sharedDNS bool
+	ipv6      bool
+	tuning    tuning
+	digests   map[string][sha256.Size]byte
 	rootState
 	document yaml.Node
 	revision string
@@ -103,6 +107,8 @@ func readLayout(root, settingsName string) (diskState, error) {
 			if yaml.Unmarshal(b, &d.document) != nil || !stateTree(&d.document, "") || dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || cfg.Tuning == nil || !cfg.Tuning.valid() || cfg.Bypass.IPv4 == nil || cfg.Bypass.IPv6 == nil {
 				return d, badState
 			}
+			d.sharedDNS = cfg.SharedDNS != nil && *cfg.SharedDNS
+			d.ipv6 = cfg.IPv6 != nil && *cfg.IPv6
 			d.tuning = *cfg.Tuning
 			d.Schema, d.Mode, d.Apps, d.Secret = 1, cfg.Mode, cfg.Apps, cfg.Controller.Secret
 			for _, enabled := range []bool{*cfg.Bypass.IPv4, *cfg.Bypass.IPv6} {
@@ -141,6 +147,12 @@ func decodeDB(b []byte, db *DB) error {
 func (d diskState) snapshot(run string) error {
 	stamp := filepath.Join(run, stampFile)
 	if err := atomicStateFile(stamp, nil); err != nil {
+		return err
+	}
+	if err := atomicStateFile(filepath.Join(run, "ipv6"), []byte(fmt.Sprintln(d.ipv6))); err != nil {
+		return err
+	}
+	if err := atomicStateFile(filepath.Join(run, "shared-dns"), []byte(fmt.Sprintln(d.sharedDNS))); err != nil {
 		return err
 	}
 	tune, err := json.Marshal(d.tuning)
@@ -311,6 +323,8 @@ func initState(root string) error {
 	initial := s.settings()
 	tune := defaultTuning()
 	initial.Tuning = &tune
+	initial.IPv6 = new(bool)
+	initial.SharedDNS = new(bool)
 	cfg, err := yaml.Marshal(initial)
 	if err != nil {
 		return err
@@ -322,6 +336,8 @@ func initState(root string) error {
 # apps.packages 填应用包名，例如 [com.example.app]；空名单写 []，allow 至少需要一个包名。
 # tuning：mode 为 inherit 跟随配置、off 关闭、gentle 温和回收、active 强保护（可能断连）。
 # limit / margin 单位 MiB，0 自动或 64–4096；固定 limit 时 margin 应小于 limit 的 1/4。订阅 Smart 的 interval 30–3600 秒，tolerance 0–2000 毫秒。
+# ipv6：默认 false，不透明接管 IPv6，Concord DNS 不返回 AAAA。系统 IPv6 仍可能直连。
+# shared-dns：默认 false。TUN/TProxy 按应用接管时，开启共享 DNS 会使用 redir-host，避免未接管应用收到假 IP。
 # bypass：仅在 tproxy 模式下生效。ipv4 和 ipv6 分别控制国内 IP 绕过，true 开启，false 关闭。
 `
 	if err := installOnce(filepath.Join(root, dbFile), db); err != nil {

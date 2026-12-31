@@ -1,4 +1,4 @@
-# Concord for Android v1.0.2 · Android arm64 测试版
+# Concord for Android v1.0.3 · Android arm64 测试版
 
 原名 Concord Root。模块 ID 仍为 `concord_root`，请原地更新，不要先卸载。v1.0.x 同代保留配置；从 v0.x 升级请先看下方「升级与恢复」。
 
@@ -75,11 +75,23 @@ apps:
 
 ## 接管方式
 
-默认 TUN，另有 TProxy 双栈 TCP/UDP、Redir IPv4 TCP、Mixed 手动 HTTP/SOCKS5。Mixed 端口 127.0.0.1:7890 所有模式开放，无认证，仅本机可连。控制 API 127.0.0.1:9090，Zashboard 为 /ui/，密钥通过 WebUI 查看。不要同时启用 NetProxy 等透明代理。
+IPv6 总开关在 **更多 → 网络设置**，停服后修改，再启动。`settings.yaml` 顶层 `ipv6` 缺省为 `false`；覆盖运行配置的 `ipv6` 和 `dns.ipv6`，保留本地原文和订阅 DNS 服务器。关闭时 TUN 和 TProxy 仅接管 IPv4，Concord DNS 不返回 AAAA；并不关闭系统 IPv6，应用自带 DNS、私人 DNS 或 IPv6 字面地址仍可能直连。开启后使用双栈，Redir 仍只接管 IPv4 TCP，Mixed 仍不自动接管。
+
+### 系统 DNS 接管与 TProxy 兼容性
+
+- TUN / TProxy 启动时检查核心 TCP、UDP 1053 监听。IPv4 明文 DNS 走独立 OUTPUT 链转到 127.0.0.1:1053；仅匹配接管 UID，排除 127/8。Redir、Mixed 不加 DNS 规则。
+- 全应用自动处理系统代查。黑白名单默认不处理系统代查；若只有 Telegram 能用、系统解析异常，停服后在「更多 → 网络设置」打开「共享系统 DNS」（`shared-dns: true`），再启动。共享会影响绕过应用的解析，分应用下强制 redir-host 避免给它们返回 Fake-IP。应用自带 DoH、私人 DNS 和缓存不受此开关控制。
+- 针对 Ace 3V 上观察到的 UID 0 + 0xf0000/0xf0000 解析标记，仅接管带该标记的系统明文 DNS，不拦截普通 Root 上游。双栈 DNS 网络上，对检测到的系统 IPv6 解析器快速拒绝该类 53 请求，让系统改用 IPv4。IPv6-only 或识别失败时不做拒绝。网络变化后重启服务重新检测；其他系统不一定使用相同标记。
+- 运行配置拒绝显式回指本机 1053 的 DNS 上游，节点引导避免自动选择经 Proxy 的服务器。自定义节点解析仍需提供能独立直连的上游。
+- TProxy 在 addrtype 不可用时改用 lo 绕过本机；本机投递时清除模块标记位，避免 tcp_fwmark_accept 引起回包环路。更多页可查看上次失败阶段、已注册内核扩展和本轮 DNS 规则命中数。命中不等于解析成功；仅加载内核模块而没有 ipset 命令时仍回退分桶。
+
+TProxy 国内提前绕过按地址族优先使用系统 ipset（hash:net）与 xt_set；命令、内核能力或导入不可用时自动回退到 iptables 分桶。IPv6 关闭时保留国内 IPv6 绕过偏好但不下发 IPv6 接管规则。
+
+默认 TUN，另有 TProxy TCP/UDP、Redir IPv4 TCP、Mixed 手动 HTTP/SOCKS5。Mixed 端口 127.0.0.1:7890 所有模式开放，无认证，仅本机可连。控制 API 127.0.0.1:9090，Zashboard 为 /ui/，密钥通过 WebUI 查看。不要同时启用 NetProxy 等透明代理。
 
 只接管主用户普通应用 UID 10000–99999，不接管系统保留 UID、Root、热点及常见局域网。首次进入应用页时通过 Android PackageManager 读取系统显示名，可按名称、包名或 UID 搜索。读取失败时显示常用别名或包名。系统/用户列表可筛选，共享 UID 一起生效。TUN、TProxy、Redir 支持应用名单，Mixed 隐藏。
 
-TUN 使用 ccord0、表 20883、优先级 8843。TProxy 使用表 20884、优先级 8844、标记 0x40000000/0x40000000，IPv4 127.0.0.1:7893、IPv6 [::1]:7894。要求内核双栈 TPROXY、owner、MARK 和策略路由。CN 绕过发生在核心规则之前，默认关闭，支持手动更新及回滚。更新会重启运行中的服务，以同步核心 IP 规则。
+TUN 使用 ccord0、表 20883、优先级 8843。TProxy 使用表 20884、优先级 8844、标记 0x40000000/0x40000000，IPv4 127.0.0.1:7893、IPv6 [::1]:7894。要求对应地址族的内核 TPROXY、owner、MARK 和策略路由。CN 绕过发生在核心规则之前，默认关闭，支持手动更新及回滚。更新会重启运行中的服务，以同步核心 IP 规则。
 
 ## 订阅、分组与 DNS
 

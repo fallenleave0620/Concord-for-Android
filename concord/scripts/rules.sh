@@ -52,11 +52,64 @@ cn_validate() {
   ' "$2"
 }
 cn_restore() { "${tx}-restore" -w 3 -n < "$1"; }
+# Only trusted Android system paths. Probe hash:net and xt_set independently
+# for each family. No -exist, flush or swap: never adopt another owner’s set.
+cn_set_bin() {
+  for bin in /system/bin/ipset /system/xbin/ipset /vendor/bin/ipset; do
+    if [ -x "$bin" ]; then echo "$bin"; return 0; fi
+  done
+  return 1
+}
+# Call after removing the CCORD_OUT chain. Keep ownership on busy/error so
+# cleanup can be retried. Sets vanish at reboot; never destroy by stale name.
+cn_set_cleanup() (
+  case "$1" in 4|6) :;; *) return 1;; esac
+  owner=cn$1.ipset
+  [ -f "$owner" ] || return 0
+  read -r boot name < "$owner" || return 1
+  read -r current < /proc/sys/kernel/random/boot_id || return 1
+  if [ "$current" = "$boot" ]; then
+    case "$name" in CCORD$1_*) :;; *) return 1;; esac
+    suffix=${name#*_}
+    case "$suffix" in ""|*[!a-f0-9-]*) return 1;; esac
+    [ "${#suffix}" = 18 ] || return 1
+    bin=$(cn_set_bin) || return 1
+    if ! "$bin" destroy "$name"; then
+      names=$("$bin" list -name) || return 1
+      if printf "%s\n" "$names" | grep -Fxq "$name"; then return 1; fi
+    fi
+  fi
+  rm -f "$owner"
+)
+cn_try_set() (
+  bin=$(cn_set_bin) || return 1
+  case "$tf" in 4) family=inet;; 6) family=inet6;; *) return 1;; esac
+  owner=cn$tf.ipset
+  [ ! -e "$owner" ] || return 1
+  read -r boot < /proc/sys/kernel/random/boot_id || return 1
+  read -r uuid < /proc/sys/kernel/random/uuid || return 1
+  name=CCORD${tf}_$(printf "%.18s" "$uuid")
+  # Write the whole validated restore input first; a failed producer must not
+  # leave a partially populated set attached to the chain.
+  trap 'rm -f cn.set.batch' EXIT
+  kawk -v setname="$name" '{print "add",setname,$0}' "$list" >cn.set.batch || return 1
+  "$bin" create "$name" hash:net family "$family" hashsize 4096 maxelem 32768 || return 1
+  if ! echo "$boot $name" > "$owner.next" || ! mv "$owner.next" "$owner"; then
+    "$bin" destroy "$name"; return 1
+  fi
+  if "$bin" restore <cn.set.batch &&
+     tm -A CCORD_OUT -m set --match-set "$name" dst -j RETURN; then
+    return 0
+  fi
+  cn_set_cleanup "$tf" || :
+  return 1
+)
 cn_apply() {
   cn_read || return 1
   case "$tf:$cnflags" in 4:1?|6:?1) :;; *) return 0;; esac
   list="$cndir/ipv$tf-cn-ip"
   cn_validate "$tf" "$list" || return 1
+  cn_try_set 2>/dev/null && return 0
   # goto (not jump): a bucket RETURN exits CCORD_OUT; misses still need the mark.
   kawk -v f="$tf" -v mark="$TPMARK" -v undo="cn$tf.next" '
     {split($0,a,f==4?"[.]":":"); b=tolower(a[1]); buckets[b]=1; rows[b]=rows[b] "-A CCN_" b " -d " $0 " -j RETURN\n"}

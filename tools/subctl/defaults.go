@@ -39,7 +39,7 @@ const defaultsYAML = `# Concord for Android · 本地分流（仅在没有订阅
 # rule 按下方 rules 分流，与 settings.yaml 中的接管模式不同。
 mode: rule
 log-level: warning
-ipv6: true
+ipv6: false
 profile:
   store-selected: true
 
@@ -48,7 +48,7 @@ profile:
 dns:
   enable: true
   listen: 127.0.0.1:1053
-  ipv6: true
+  ipv6: false
   enhanced-mode: redir-host
   default-nameserver: [https://223.5.5.5/dns-query, https://223.6.6.6/dns-query]
   proxy-server-nameserver: [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]

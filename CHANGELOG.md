@@ -1,3 +1,10 @@
+# Concord for Android v1.0.3 · arm64
+
+- TUN / TProxy 增加 Android 系统 DNS 接管、节点解析回环保护及诊断。黑白名单默认不接管共享解析；如仍解析异常，停服后到「更多 → 网络设置」开启共享系统 DNS。此时使用真实 IP，未接管应用也会受共享解析影响。
+- IPv6 默认关闭，核心 DNS 不返回 AAAA；系统 IPv6 仍可能直连。
+- TProxy 兼容缺少 xt_addrtype 的内核，修复回包标记环路。国内绕过优先 ipset，不可用时回退 iptables 分桶，不加载 LKM。
+- v1.0.x 同代升级保留配置；从 v0.x 升级需要重启，旧数据隔离备份，需重新添加订阅。关键路径已临时验证，完整安装包尚待真机验收。
+
 # Concord for Android v1.0.2 · arm64
 
 - 原 Concord Root 更名为 Concord for Android。模块 ID、数据目录、更新地址和文件名格式不变，v1.0.x 可直接覆盖更新，无需卸载。

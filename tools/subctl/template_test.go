@@ -59,7 +59,7 @@ rules:
 `
 
 func TestTemplateMigration(t *testing.T) {
-	if !reflect.DeepEqual(parse(stockV09), defaults()) {
+	if !reflect.DeepEqual(parse(strings.ReplaceAll(stockV09, "ipv6: true", "ipv6: false")), defaults()) {
 		t.Fatal("guide changed the default routing or DNS policy")
 	}
 	for name, profile := range map[string]string{

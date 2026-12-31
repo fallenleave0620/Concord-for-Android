@@ -66,6 +66,14 @@ func fetch(link, agent string) (string, *usage) {
 	return string(b), usage
 }
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "ipv6-get" || os.Args[1] == "ipv6-set") {
+		need(runIPv6(os.Args[1:]) == nil, "IPv6 配置读写失败")
+		return
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "dns-share-get" || os.Args[1] == "dns-share-set") {
+		need(runDNSShare(os.Args[1:]) == nil, "共享 DNS 配置读写失败")
+		return
+	}
 	if stateCommand(os.Args[1:]) {
 		return
 	}
@@ -84,18 +92,20 @@ func main() {
 		var body string
 		if len(db.Items) > 0 {
 			body = aggregateMode(db, mode)
-		} else if mode == "tproxy" || tune.Mode != "inherit" {
+		} else {
 			profile, err := os.ReadFile("profile.yaml")
 			need(err == nil, "无法读取本地配置")
-			if mode == "tproxy" && (string(profile) == defaultsYAML || string(profile) == strings.Replace(defaultsYAML, "Concord for Android", "Concord Root", 1)) {
+			if mode == "tproxy" && stockProfile(string(profile)) {
 				body = encodeProfile(routingDefaults(mode))
-			} else if tune.Mode != "inherit" {
+			} else {
 				body = string(profile)
 			}
 		}
 		if body != "" {
 			body, err = tune.apply(body, len(db.Items) > 0)
 			need(err == nil, "无法应用调优配置")
+			body, err = renderNetwork(body, mode)
+			need(err == nil, "无法应用 IPv6 或 DNS 配置，请检查上游是否指向本机 1053 端口")
 			fmt.Print(body)
 		}
 		return

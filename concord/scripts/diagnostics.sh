@@ -33,8 +33,13 @@ diag_watch() {
 
 # listening() stages a sockets file. Instead feed owned inodes directly to awk.
 diag_ports() {
+  set -- - /proc/net/tcp /proc/net/udp
+  for path in /proc/net/tcp6 /proc/net/udp6; do
+    [ ! -r "$path" ] || set -- "$@" "$path"
+  done
+  expect6=0; has_ipv6_hooks && expect6=1
   for fd in /proc/"$pid"/fd/*; do readlink "$fd" || :; done |
-    kawk -v mode="$mode" '
+    kawk -v mode="$mode" -v dual="$expect6" '
       FILENAME=="-" {if (sub(/^socket:\[/, "") && sub(/\]$/, "")) own[$0]=1; next}
       $10 in own {
         split($2,a,":"); port=toupper(a[2])
@@ -42,7 +47,8 @@ diag_ports() {
         if (FILENAME ~ /udp6?$/ && $4=="07") udp[port]=1
       }
       END {
-        if (udp["041D"] || tcp["041D"]) print "DNS：检测到本机 1053 监听"
+        if (udp["041D"] && tcp["041D"]) print "DNS：核心 1053 TCP / UDP 已监听"
+        else if (udp["041D"] || tcp["041D"]) print "DNS：检测到本机 1053 监听（协议不完整）"
         else print "DNS：未检测到 1053 监听，请核对 DNS 设置"
         if (tcp["2382"]) print "控制面板：9090 正在监听"
         else print "控制面板：未检测到 9090 监听"
@@ -50,22 +56,23 @@ diag_ports() {
         else print "本地代理：未检测到 7890 监听"
         if (!tcp["2382"] || !tcp["1ED2"]) exit 1 # 9090, 7890
         if (mode=="redir" && !tcp["1ED4"]) exit 1
-        if (mode=="tproxy" && !(tcp["1ED5"] && udp["1ED5"] && tcp["1ED6"] && udp["1ED6"])) exit 1
+        if (mode=="tproxy" && !(tcp["1ED5"] && udp["1ED5"] && (!dual || (tcp["1ED6"] && udp["1ED6"])))) exit 1
       }
-    ' - /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6
+    ' "$@"
 }
 
 diag_routes() {
   case $mode in
     tun|tproxy)
       for f in 4 6; do
+        [ "$f" = 4 ] || has_ipv6_hooks || continue
         if [ "$mode" = tun ]; then
           ip "-$f" rule show | grep -Eq "^$PREF:.*uidrange .*lookup $TABLE([[:space:]]|$)" || return 1
           ip "-$f" route show table "$TABLE" | grep -Eq "^default dev $T([[:space:]]|$)" || return 1
         else
           ip "-$f" rule show | grep -Eq "^8844:.*fwmark .*lookup 20884([[:space:]]|$)" || return 1
           ip "-$f" route show table 20884 | grep -Eq "^local (default|0.0.0.0/0|::/0) dev lo([[:space:]]|$)" || return 1
-          tp_family "$f"; tout -C && tin -C || return 1
+          tp_family "$f"; tout -C && tin -C && tp_clear -C || return 1
         fi
       done;;
     redir) ipt -C OUTPUT -p tcp -m owner --uid-owner 10000-99999 -j "$CHAIN";;
@@ -100,6 +107,18 @@ diagnose() (
     if diag_watch; then echo "守护：运行中"; else echo "守护：未检测到，请检查启动日志"; fi
   else
     echo "服务：未运行"; echo "守护：不适用"
+  fi
+  if command -v net_info >/dev/null; then
+    net_info | grep -E "^(DNS 接管|IPv4 DNS|系统 DNS|上次 TProxy)" || :
+  fi
+  if [ "$online" = yes ] && [ "$mode" = tproxy ]; then
+    for family in 4 6; do
+      [ -e "tp$family.out" ] || continue
+      if [ -s "cn$family.undo" ]; then backend="iptables 分桶"
+      elif [ -s "cn$family.ipset" ]; then backend=ipset
+      else backend="未启用"; fi
+      echo "IPv$family 国内绕过：$backend"
+    done
   fi
   if [ -e paused ]; then echo "暂停：是"; else echo "暂停：否"; fi
   if [ -e "/sys/class/net/$T" ]; then
