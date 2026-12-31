@@ -53,8 +53,8 @@ files["internal/default-profile.yaml"] = Path("concord/defaults/config.yaml").re
 files["META-INF/root-tun.patch"] = Path("tools/patches/root-tun.patch").read_bytes()
 for license_name in ("Concord-LICENSE", "Concord-THIRD_PARTY_NOTICES.md"):
     files["META-INF/licenses/" + license_name] = (root/"licenses"/license_name).read_bytes()
-for asset in ("index.html", "control.js", "style.css"):
-    files["webroot/" + asset] = (Path("webui")/asset).read_bytes()
+for resource in ("index.html", "control.js", "style.css"):
+    files["webroot/" + resource] = (Path("webui")/resource).read_bytes()
 for part in ("apps", "config", "network", "rules", "service", "upgrade", "diagnostics"):
     files[f"internal/scripts/{part}.sh"] = Path(f"concord/scripts/{part}.sh").read_bytes()
 import os, subprocess, tempfile
