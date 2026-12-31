@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+base=$PWD
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"; mkdir cn lock
+echo tproxy > mode; echo stamp > cn/stamp
+for f in 4 6; do echo sample > "cn/ipv$f-cn-ip"; done
+sed -e "s|D=/data/adb/concord-root|D=$tmp|" -e 's@/proc/$$/cgroup@mock.group@g;s@/sys/fs/cgroup/cgroup.procs@mock.procs@g' -e '/^app_catalog() {/a\
+  echo "org.test 10001 user"; return 0' "$base/module/ctl.sh" >ctl.sh
+for kind in cn-info list-apps; do
+  sh ./ctl.sh "$kind" >out 2>err || { cat err; exit 1; }; test ! -s err
+  case $kind in cn-info) grep -qx stamp out;; list-apps) grep -qx "org.test 10001 user" out;; esac
+done
+echo 0::/apps/uid_10423/pid_123 >mock.group
+if sh ./ctl.sh core-exec; then exit 1; fi
+grep -q "cannot leave" boot.log; grep -Eq "^[0-9]+$" mock.procs
+echo 0::/ >mock.group; : >mock.procs
+cp /bin/true concord; sh ./ctl.sh core-exec; test ! -s mock.procs
+echo "PASS: read-only dispatch, busy lock, cgroup rejection and boot path"

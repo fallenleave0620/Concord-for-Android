@@ -327,7 +327,7 @@ listening() {
   for sock in /proc/"$pid"/fd/*; do readlink "$sock"; done |
     sed -n "s/^socket:\[\([0-9]*\)\]$/\1/p" > sockets
   proto=${2:-tcp}; state=0A; [ "$proto" != udp ] || state=07
-  awk -v state="$state" -v p=":$hex" 'NR==FNR { a[$1]=1; next } $4==state && $2 ~ (p "$") && ($10 in a) {ok=1} END {exit !ok}' sockets /proc/net/$proto /proc/net/${proto}6
+  kawk -v state="$state" -v p=":$hex" 'NR==FNR { a[$1]=1; next } $4==state && $2 ~ (p "$") && ($10 in a) {ok=1} END {exit !ok}' sockets /proc/net/$proto /proc/net/${proto}6
 }
 ready() {
   listening 9090 && listening 7890 || return 1
@@ -364,6 +364,28 @@ sub_change() {
   fi
   echo OK
 }
+# A WebUI shell inherits Android’s app freezer group. Move only this new
+# service child, before it spawns threads. Never move the manager or caller.
+service_exec() {
+  role=$1; shift
+  group=$(sed -n "s/^0:://p" /proc/$$/cgroup)
+  case "$group" in
+    /apps/*|/uid_*/pid_*)
+      if ! echo "$$" > /sys/fs/cgroup/cgroup.procs || ! grep -qx "0::/" /proc/$$/cgroup; then
+        echo "$(date) $role: cannot leave manager cgroup; use boot service" >>boot.log
+        exit 1
+      fi;;
+  esac
+  echo "$(date) $role pid=$$ cgroup=${group:-unknown} -> $(sed -n "s/^0:://p" /proc/$$/cgroup)" >>boot.log
+  exec "$@"
+}
+launch() {
+  if command -v setsid >/dev/null 2>&1; then
+    exec nohup setsid /system/bin/sh "$M/ctl.sh" "$@"
+  else
+    exec nohup /system/bin/sh "$M/ctl.sh" "$@"
+  fi
+}
 start() {
   if alive; then echo "Already running ($pid)"; return 0; fi
   [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ] || fail disabled
@@ -391,7 +413,7 @@ start() {
   render "$mode" >check.log 2>&1 || fail "Check $D/check.log"
   export CONCORD_ROOT_TUN=1 HOME="$H" TMPDIR="$D"
   [ ! -f core.log ] || mv -f core.log core.previous.log
-  nohup "$B" run -d "$H" -c "$D/candidate.yaml" </dev/null >core.log 2>&1 &
+  launch core-exec </dev/null >core.log 2>&1 &
   pid=$!; echo "$pid" > pid
   n=0
   until alive && ready; do
@@ -403,7 +425,9 @@ start() {
     cp "$src" profile.new && mv -f profile.new profile.yaml || echo "Default migration deferred" >&2
   fi
   echo "$mode" > running
-  nohup /system/bin/sh "$M/ctl.sh" watch "$pid" </dev/null >>boot.log 2>&1 &
+  launch watch-exec "$pid" </dev/null >>boot.log 2>&1 &
+  watcher=$!; sleep 1
+  if ! kill -0 "$watcher" 2>/dev/null || ! alive; then finish; fail "Monitor failed: $D/boot.log"; fi
   echo "Running $mode ($pid)"
 }
 # Same-ID, userspace-only upgrade. Leave promotion of modules_update and all
@@ -433,7 +457,13 @@ hot_upgrade() {
   stage=$M; M=$live; B=$M/concord; was_online=0
   [ ! -L "$live/.concord-hot" ] || fail "Unsafe live directory"
   if alive; then was_online=1
-  elif [ -e running ] || [ -e pid ]; then fail "Ambiguous service state"; fi
+  elif [ -e running ] || [ -e pid ]; then
+    stale=$(cat pid 2>/dev/null)
+    case $stale in ""|*[!0-9]*) fail "Ambiguous service state";; esac
+    if [ -d "/proc/$stale" ] || [ -e "/sys/class/net/$T" ] || pidof concord >/dev/null 2>&1; then fail "Ambiguous service state"; fi
+    echo "$(date) cleaning stale pid=$stale before upgrade" >>boot.log
+    finish
+  fi
   # Copy first: ENOSPC or a bad profile must not interrupt a working service.
   tmp=$live/.concord-hot
   mkdir "$tmp" || fail "Live directory unavailable or earlier recovery pending"
@@ -482,15 +512,26 @@ case "$1" in
     [ "$mode" = tproxy ] && cn_read || fail mode
     echo "$cnflags"
     for fam in 4 6; do kawk 'END {print NR}' "$cndir/ipv$fam-cn-ip" || fail list; done
-    cat "$cndir/stamp" || fail stamp;;
-  list-apps) [ "$mode" != mixed ] || fail mixed; policy && echo -- && app_catalog || fail "无法读取应用列表";;
+    cat "$cndir/stamp" || fail stamp; exit 0;;
+  list-apps) [ "$mode" != mixed ] || fail mixed; policy && echo -- && app_catalog || fail "无法读取应用列表"; exit 0;;
+  core-exec) service_exec core "$B" run -d "$H" -c "$D/candidate.yaml";;
+  watch-exec) service_exec watch /system/bin/sh "$M/ctl.sh" watch "$2";;
   watch)
+    reason=core-exited; misses=0
     while alive && [ "$pid" = "$2" ]; do
       sleep 5
-      [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ] || break
-      if [ "$mode" = tun ] && [ ! -e /sys/class/net/ccord0 ]; then break; fi
+      [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ] || { reason=disabled; break; }
+      if [ "$mode" = tun ] && [ ! -e /sys/class/net/ccord0 ]; then
+        misses=$((misses+1)); [ "$misses" -lt 3 ] || { reason=tun-missing; break; }
+      else misses=0; fi
     done
-    exec /system/bin/sh "$M/ctl.sh" reap "$2";;
+    tries=0
+    while [ "$(cat pid 2>/dev/null)" = "$2" ]; do
+      /system/bin/sh "$M/ctl.sh" reap "$2" "$reason" && exit 0
+      tries=$((tries+1)); [ "$tries" -lt 100 ] || fail "reap timeout $2"
+      sleep 1
+    done
+    exit 0;;
   status)
     if alive && [ -s running ]; then echo "Online · $(cat running) · PID $pid"; else echo "Offline · $mode"; fi; exit 0;;
   panel)
@@ -533,7 +574,7 @@ case "$1" in
     echo "已保存应用策略";;
   start) start;;
   stop) finish; echo Stopped;;
-  reap) if [ "$(cat pid 2>/dev/null)" = "$2" ]; then finish; fi;;
+  reap) if [ "$(cat pid 2>/dev/null)" = "$2" ]; then echo "$(date) reap pid=$2 reason=$3" >>boot.log; finish; fi;;
   check) render "$mode";;
   restart|mode)
     new=$mode

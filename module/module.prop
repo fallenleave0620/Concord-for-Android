@@ -1,7 +1,7 @@
 id=concord_root
 name=Concord Root · Zashboard
-version=0.7.0 (Concord 0.1.1+3)
-versionCode=700
+version=0.7.1 (Concord 0.1.1+3)
+versionCode=701
 author=fallenleave0620
 description=Android arm64 | TUN / TProxy / Redir / Mixed · Local Zashboard :9090/ui/ · Disable other proxy modules first.
 updateJson=https://raw.githubusercontent.com/fallenleave0620/concord/magisk-module/update.json

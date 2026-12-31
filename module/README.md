@@ -1,9 +1,11 @@
-# Concord Root 0.7.0 · Android arm64 测试版
+# Concord Root 0.7.1 · Android arm64 测试版
 
 自用目标：一加 Ace 3V / android14-6.1 / Magisk 或 KernelSU。未在手机上实测。
 先停用 NetProxy、其他透明代理、自启服务和 VPN，再在管理器中从本地安装 ZIP，首次安装需重启。无需刷入 recovery。模块不更改 SELinux，也不下载可执行文件。
 
 ## 启动与面板
+
+修复应用列表、CN 状态查询误入命令帮助分支。启动时将核心与监控进程从管理器应用 cgroup 分离，避免一并冻结或回收；若系统拒绝分离，请通过开机服务启动。连续三次未检测到 TUN 才回收。异常消失后升级会核实旧 PID、网卡和进程状态，避免误清理。未修改系统安全策略。 服务启动和异常回收记录见 `/data/adb/concord-root/boot.log`。
 
 开机完成后等待 5 秒启动；默认 tun。首次只带 DIRECT，不提供代理服务或陌生节点。
 KernelSU 打开模块 WebUI，可切换模式、启停、查看密钥及打开 Zashboard。Magisk 用 Action 或直接用浏览器打开 http://127.0.0.1:9090/ui/ 。
