@@ -69,6 +69,13 @@ for mode in tun mixed redir tproxy; do
     ! grep -q cc-v candidate.yaml || exit 3
   fi
   grep -q "mixed-port: 7890" candidate.yaml
+  internal/bin/subctl runtime-config >view
+  grep -qx "mixed-port: 7890" view
+  grep -q "enhanced-mode:" view
+  if grep -q "secret:" view; then exit 19; fi
+  cp candidate.yaml before-preflight
+  render mixed preflight
+  cmp before-preflight candidate.yaml
   if [ "$mode" = tproxy ]; then
     [ "$(grep -c "type: tproxy" candidate.yaml)" = 2 ]
     grep -q "enable: false" candidate.yaml

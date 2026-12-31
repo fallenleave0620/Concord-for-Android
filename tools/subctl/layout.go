@@ -25,6 +25,7 @@ const (
 )
 
 type settings struct {
+	Autostart  *bool   `yaml:"autostart,omitempty"`
 	SharedDNS  *bool   `yaml:"shared-dns,omitempty"`
 	IPv6       *bool   `yaml:"ipv6,omitempty"`
 	Tuning     *tuning `yaml:"tuning,omitempty"`
@@ -43,6 +44,7 @@ func (s rootState) settings() settings {
 }
 
 type diskState struct {
+	autostart bool
 	sharedDNS bool
 	ipv6      bool
 	tuning    tuning
@@ -99,6 +101,7 @@ func (d *diskState) decodeSettings(b []byte) error {
 	if yaml.Unmarshal(b, &d.document) != nil || !stateTree(&d.document, "") || dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || cfg.Tuning == nil || !cfg.Tuning.valid() || cfg.Bypass.IPv4 == nil || cfg.Bypass.IPv6 == nil {
 		return badState
 	}
+	d.autostart = cfg.Autostart == nil || *cfg.Autostart
 	d.sharedDNS = cfg.SharedDNS == nil || *cfg.SharedDNS
 	d.ipv6 = cfg.IPv6 != nil && *cfg.IPv6
 	d.tuning = *cfg.Tuning
@@ -349,6 +352,8 @@ func initState(root string) error {
 	tune := defaultTuning()
 	initial.Tuning = &tune
 	initial.IPv6 = new(bool)
+	initial.Autostart = new(bool)
+	*initial.Autostart = true
 	initial.SharedDNS = new(bool)
 	*initial.SharedDNS = true
 	cfg, err := yaml.Marshal(initial)
@@ -363,6 +368,7 @@ func initState(root string) error {
 # tuning：mode 为 inherit 跟随配置、off 关闭、gentle 温和回收、active 强保护（可能断连）。
 # limit / margin 单位 MiB，0 自动或 64–4096；固定 limit 时 margin 应小于 limit 的 1/4。订阅 Smart 的 interval 30–3600 秒，tolerance 0–2000 毫秒。
 # ipv6：默认 false，不透明接管 IPv6，Concord DNS 不返回 AAAA。系统 IPv6 仍可能直连。
+# autostart：默认 true。关闭后开机不启动核心，仍可手动启动。
 # shared-dns：默认 true。TUN/TProxy 按应用接管时，开启共享 DNS 会使用 redir-host，避免未接管应用收到假 IP。
 # bypass：仅在 tproxy 模式下生效。ipv4 和 ipv6 分别控制国内 IP 绕过，true 开启，false 关闭。
 `

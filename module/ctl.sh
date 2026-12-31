@@ -29,18 +29,19 @@ load_scripts || fail "Incomplete control scripts"
 case "${1:-}" in
   pressure) . "$M/internal/scripts/pressure.sh" || exit 1; pressure; exit $?;;
   net-info) net_info; exit $?;;
+  autostart-get) exec "$M/internal/bin/subctl" autostart-get "$ROOT";;
   network-summary) exec "$M/internal/bin/subctl" network-summary "$ROOT";;
   dns-share-get) exec "$M/internal/bin/subctl" dns-share-get "$ROOT";;
   ipv6-get) exec "$M/internal/bin/subctl" ipv6-get "$ROOT";;
   tune-get) exec "$M/internal/bin/subctl" tune-get "$ROOT";;
   metrics) metrics; exit $?;;
   diagnose) mode=unknown; if [ -s mode ]; then read -r mode < mode || mode=unknown; fi; diagnose; exit $?;;
-  log) safe_log "$2"; exit $?;;
+  log) [ "$#" = 2 ] || exit 1; safe_log "$2"; exit $?;;
   backups) exec "$M/internal/bin/subctl" backups "$ROOT";;
 esac
 
 # Do not export new-format state into a legacy installation before the version gate.
-if [ "$1" != hot-upgrade ]; then
+if [ "$1" != hot-upgrade ] && [ "$1" != runtime-config ]; then
   if [ ! -s mode ]; then "$M/internal/bin/subctl" state-export "$ROOT" "$R" || exit 1; fi
   read -r mode < mode || exit 1
 fi
@@ -96,7 +97,8 @@ unlock() {
       "$M/internal/bin/subctl" state-save "$ROOT" "$R" || { echo "YAML save failed" >&2; result=1; };;
     esac
   fi
-  rm -f sub.body sub.check.yaml subs.next subs.pending subs.old lock/pid; rmdir lock
+  if [ "${1:-}" != runtime-config ]; then rm -f sub.body sub.check.yaml subs.next subs.pending subs.old; fi
+  rm -f lock/pid; rmdir lock
   trap - EXIT
   exit "$result"
 }
@@ -115,13 +117,29 @@ case "$1" in start|restart|mode|apps|sub-save|sub-update|sub-select|sub-delete|c
   read -r mode < mode || exit 1;;
 esac
 case "$1" in
+  runtime-config)
+    [ "$#" -eq 1 ] || fail "不支持额外参数"
+    if ! alive || ! read -r active < running; then echo offline; exit 0; fi
+    valid "$active"
+    core_pid=$pid; state=online; [ ! -f paused ] || state=paused
+    policy_name=unknown; scope=none
+    if [ "$active" != mixed ] && [ -s apps.active ]; then read -r policy_name < apps.active; fi
+    case "$policy_name" in all|deny|allow) :;; *) policy_name=unknown;; esac
+    if [ -s dns.ipt ]; then read -r scope < dns.ipt; fi
+    case "$scope" in apps|shared|none) :;; *) scope=unknown;; esac
+    view=$("$M/internal/bin/subctl" runtime-config) || fail "运行配置不可用"
+    alive && [ "$core_pid" = "$pid" ] || fail "核心状态已变化，请重试"
+    printf "%s %s %s %s %s\n%s\n" "$state" "$active" "$pid" "$policy_name" "$scope" "$view";;
+  autostart-set)
+    [ "$#" -eq 2 ] || fail "需要 true 或 false"
+    "$M/internal/bin/subctl" autostart-set "$ROOT" "$2" || fail "无法保存开机自启设置";;
   hot-upgrade) hot_upgrade;;
   sub-save|sub-update|sub-select|sub-delete) sub_change "${1#sub-}" "$2";;
   cn-update|cn-set) cn_change "$@";;
   apps) apps_change "$@";;
   start) start;;
   pause|resume) toggle_proxy "$1";;
-  stop) finish; echo Stopped;;
+  stop) finish; service_event stopped; echo Stopped;;
   reap) if [ "$(cat pid 2>/dev/null)" = "$2" ]; then echo "$(date) reap pid=$2 reason=$3" >>"$L/boot.log"; finish; fi;;
   dns-share-set)
     [ "$#" -eq 2 ] || fail "缺少 DNS 共享选项"

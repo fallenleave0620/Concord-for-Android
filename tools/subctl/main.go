@@ -66,11 +66,19 @@ func fetch(link, agent string) (string, *usage) {
 	return string(b), usage
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "runtime-config" {
+		showRuntime()
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "network-summary" {
 		// Read the settings once; the home page does not need a package scan.
 		d, err := networkSummary(os.Args[2])
 		need(err == nil, "网络设置读取失败")
-		fmt.Println(d.ipv6, d.sharedDNS, d.Apps.Policy, len(d.Apps.Packages))
+		fmt.Println(d.ipv6, d.sharedDNS, d.Apps.Policy, len(d.Apps.Packages), d.autostart)
+		return
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "autostart-get" || os.Args[1] == "autostart-set") {
+		need(runSwitch(os.Args[1:], "autostart", "autostart") == nil, "开机自启设置读写失败")
 		return
 	}
 	if len(os.Args) > 1 && (os.Args[1] == "ipv6-get" || os.Args[1] == "ipv6-set") {

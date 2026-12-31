@@ -28,7 +28,9 @@ func runSwitch(args []string, cmd, key string) error {
 	}
 	if args[0] == cmd+"-get" && len(args) == 2 {
 		value := d.ipv6
-		if key == "shared-dns" {
+		if key == "autostart" {
+			value = d.autostart
+		} else if key == "shared-dns" {
 			value = d.sharedDNS
 		}
 		_, err = fmt.Println(value)

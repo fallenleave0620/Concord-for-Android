@@ -30,12 +30,33 @@ control diagnose | grep -q "模式：未知"
 test ! -e "$tmp/root/runtime/mode"
 mv "$tmp/saved-mode" "$tmp/root/runtime/mode"
 control pressure | grep -q "available"
+test "$(control autostart-get)" = true
+sed -i "/^autostart:/d" "$tmp/root/settings.yaml"
+mkdir -p "$tmp/boot/internal/bin"
+cp "$tmp/subctl" "$tmp/boot/internal/bin/"
+sed -e "s|ROOT=/data/adb/concord-root|ROOT=$tmp/root|;s|/system/bin/sh|/bin/sh|g" -e 's/getprop sys.boot_completed/echo 1/;s/sleep 5/:/;s/2>\&1 \&$/2>\&1/' module/service.sh >"$tmp/boot/service.sh"
+printf 'echo "$1" >>"${0%%/*}/called"\n' >"$tmp/boot/ctl.sh"
+boot(){ sh "$tmp/boot/service.sh"; }
+boot; grep -qx start "$tmp/boot/called"
+touch "$tmp/root/runtime/running" "$tmp/root/runtime/paused"
+control autostart-set false
+test -f "$tmp/root/runtime/paused" && test -f "$tmp/root/runtime/running"
+rm "$tmp/root/runtime/running" "$tmp/root/runtime/paused"
+if control autostart-set invalid 2>/dev/null; then exit 1; fi
+test "$(control autostart-get)" = false
+boot; test "$(wc -l <"$tmp/boot/called")" -eq 1
+sed -i 's/^autostart: false$/autostart: "false"/' "$tmp/root/settings.yaml"
+if boot; then exit 1; fi
+sed -i 's/^autostart: "false"$/autostart: false/' "$tmp/root/settings.yaml"
+control autostart-set true; boot
+test "$(wc -l <"$tmp/boot/called")" -eq 2
+echo "PASS: autostart defaults, live toggle, disabled boot, invalid settings and re-enable"
 control tune-get | grep -q inherit
 test "$(control ipv6-get)" = false
-test "$(control network-summary)" = "false true all 0"
+test "$(control network-summary)" = "false true all 0 true"
 control dns-share-set false
 test "$(control dns-share-get)" = false
-test "$(control network-summary)" = "false false all 0"
+test "$(control network-summary)" = "false false all 0 true"
 control dns-share-set true
 test "$(control dns-share-get)" = true
 control net-info | grep -q "DNS 接管"
@@ -70,8 +91,15 @@ grep -qx "mode: mixed" "$tmp/root/settings.yaml"
 test "$(control backups | wc -l)" -eq 2
 printf "%s\n" "#!/bin/sh" "exit 0" >"$tmp/module/internal/bin/concord"
 chmod +x "$tmp/module/internal/bin/concord"
-echo original >"$tmp/root/runtime/candidate.yaml"
+test "$(control runtime-config)" = offline
+(cd "$tmp/root/runtime"; echo "mixed-port: 7890" >candidate.yaml; echo "secret: PRIVATE" >>candidate.yaml
+ "$tmp/subctl" runtime-config >view; grep -q "mixed-port: 7890" view; ! grep -q PRIVATE view || exit 8
+ echo "secret: [PRIVATE" >candidate.yaml
+ if "$tmp/subctl" runtime-config >view 2>&1; then exit 7; fi
+ ! grep -q PRIVATE view || exit 8
+ echo original >candidate.yaml)
 control check
+control log check | grep -q "配置：校验通过"
 grep -qx original "$tmp/root/runtime/candidate.yaml"
 test -z "$(find "$tmp/root/runtime" -name 'check.*')"
 control metrics | grep -qx -- "-1 -1"

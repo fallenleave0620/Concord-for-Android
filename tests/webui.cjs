@@ -21,16 +21,18 @@ const document={getElementById:$,createElement:element,createDocumentFragment:()
   return tags.filter(t=>q.split(",").includes(t.tag))
 }}
 const window={scrollTo(){},addEventListener(){}}
-let status="Offline · tun",items={},ipv6="false",share="false",net="ipset：未知\nDNS：<未检测>",fail=""
+let runtime="offline",status="Offline · tun",items={},autoBoot="true",ipv6="false",share="false",net="ipset：未知\nDNS：<未检测>",fail=""
 const ksu=window.ksu={exec(cmd,options,cb){
   const op=cmd.split("ctl.sh ")[1];calls.push(op)
   if(op==="ipv6-set true"||op==="ipv6-set false")ipv6=op.split(" ")[1]
   if(op===fail)return window[cb](1,"","失败")
   if(op==="dns-share-set true"||op==="dns-share-set false")share=op.split(" ")[1]
-  const output={status,"network-summary":`${ipv6} ${share} deny 1`,"dns-share-get":share,"net-info":net,"ipv6-get":ipv6,"cn-info":"01\n4000\n1200\n2026-12-31",
+  if(op.startsWith("autostart-set "))autoBoot=op.split(" ")[1]
+  const output={status,"runtime-config":runtime,"network-summary":`${ipv6} ${share} deny 1 ${autoBoot}`,"dns-share-get":share,"net-info":net,"ipv6-get":ipv6,"cn-info":"01\n4000\n1200\n2026-12-31",
     "tune-get":JSON.stringify({mode:"inherit",limit:0,margin:0,interval:300,tolerance:0}),
     pressure:JSON.stringify({rss:2048,peak:-1,available:4096,uptime:100,armed:3,gentle:2,active:0,eased:1,events:["压力缓解"]}),"sub-list":JSON.stringify({items,active:"1",fake:true}),metrics:"3720 2048",
     "app-labels":"org.a\t应用甲","list-apps":"deny\nold.missing\n--\norg.a 10002 user\norg.b 10002 system\nsys.low 99 system",
+    "log core":"窗口 2 行\n[警告] DNS：超时\n[信息] TCP 域名#1:443 · MATCH → Proxy 代理组","log previous":"[信息] 核心：已启动",
     diagnose:"服务：正常\n路由：已检测到",backups:"20261231T010101-123456789Z-1234\ninvalid;id"}
   window[cb](0,output[op]||"","")
 }}
@@ -39,6 +41,11 @@ vm.runInContext(fs.readFileSync("webui/control.js","utf8"),context)
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
 async function test(){
   await tick();assert.equal($("state").textContent,"核心已停止");assert.equal($("welcome").hidden,false)
+  const toggleBoot=async value=>{$("autostart").checked=value;await $("autostart").onchange()}
+  assert(!$("autostart").disabled&&$("autostart").checked)
+  await toggleBoot(false);assert(!$("autostart").checked)
+  fail="autostart-set true";await toggleBoot(true);assert(!$("autostart").checked);fail=""
+  assert.match($("autostartState").textContent,/失败/)
   const toggleShare=async checked=>{$("dnsShare").checked=checked;await $("dnsShare").onchange()}
   const writesShare=()=>calls.filter(op=>op.startsWith("dns-share-set"))
   assert(!$("dnsShare").checked&&!$("dnsShare").disabled)
@@ -64,6 +71,13 @@ async function test(){
   $("firstSub").onclick();assert.equal($("formSub").hidden,false);assert.equal($("advanced").open,false);$("cancelSub").onclick()
   const onMore=document.querySelectorAll("[data-go]")[3]
   onMore.onclick();assert(!calls.includes("net-info"))
+  assert(!calls.includes("runtime-config"));await $("readRuntime").onclick()
+  assert.match($("runtimeState").textContent,/未运行/);assert($("runtimeYaml").hidden)
+  runtime="paused tun 42 deny none\nipv6: false";await $("readRuntime").onclick()
+  assert.match($("runtimeState").textContent,/已暂停接管/);assert.equal($("runtimeYaml").textContent,"ipv6: false")
+  fail="runtime-config";await $("readRuntime").onclick();assert.equal($("runtimeYaml").textContent,"");fail=""
+  runtime="online tun 42 deny shared\nipv6: false";await $("readRuntime").onclick()
+  assert.match($("runtimeState").textContent,/共享系统 DNS/);$("hideRuntime").onclick();assert($("runtimeYaml").hidden)
   await $("refreshNet").onclick();assert.equal($("netInfo").textContent,net)
   fail="net-info";await $("refreshNet").onclick();assert.match($("netInfo").textContent,/读取失败/);fail=""
   net="";await $("refreshNet").onclick();assert.match($("netInfo").textContent,/未返回/)
@@ -89,9 +103,11 @@ async function test(){
   assert($("tuneSave").disabled);await $("tuneSave").onclick();assert.equal(saves().length,1)
   assert($("ipv6").disabled);await toggle6(true);assert.equal(writes6().length,2)
   assert($("dnsShare").disabled);await toggleShare(true);assert.equal(writesShare().length,3)
+  assert(!$("autostart").disabled);await toggleBoot(true);assert($("autostart").checked)
   assert.match($("summary").textContent,/5 个静态节点/);assert($("cards").children[0].children.some(x=>x.tag==="progress"))
   status="Online · tun · PID 42";await $("pause").onclick();assert(calls.includes("resume"))
   assert($("tuneSave").disabled);await $("tuneSave").onclick();assert.equal(saves().length,1)
+  assert(!$("autostart").disabled);await toggleBoot(false);assert.equal(autoBoot,"false")
   assert.match($("routeInfo").textContent,/仅 IPv4/);assert($("ipv6").disabled);await toggle6(true);assert.equal(writes6().length,2)
   assert($("dnsShare").disabled);await toggleShare(true);assert.equal(writesShare().length,3)
   assert(!calls.includes("list-apps")&&!calls.includes("app-labels"))
@@ -120,6 +136,12 @@ async function test(){
   $("invertMatches").onclick();assert.equal(vm.runInContext("chosen.size",context),0)
   $("query").value="org.test1499";$("query").oninput();assert.equal($("list").children.length,1)
   tabs[0].onclick()
+  $("logType").value="core";$("logs").open=true;await $("logs").ontoggle()
+  assert.match($("report").textContent,/TCP/);assert.match($("logSummary").textContent,/窗口/)
+  $("logCategory").value="issues";$("logCategory").onchange();assert.equal($("report").textContent,"[警告] DNS：超时")
+  $("filter").value="超时";await $("logType").onchange();assert.equal($("filter").value,"超时")
+  $("logType").value="previous";await $("logType").onchange();assert.equal($("report").textContent,"[信息] 核心：已启动")
+  fail="log previous";await $("logType").onchange();assert($("results").hidden);fail=""
   await vm.runInContext('tool("diagnose")',context);$("filter").value="路由";$("filter").oninput();assert.equal($("report").textContent,"路由：已检测到")
   await vm.runInContext('tool("backups")',context);assert.equal($("versions").children.length,1)
   status="Online · mixed · PID 43";await $("refresh").onclick();assert($("pause").hidden&&$("appEditor").hidden)

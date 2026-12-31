@@ -13,7 +13,7 @@ let serial=0,mode="",online=false,kind="all",only=false,busy=false,saved="",grou
 const $=id=>document.getElementById(id)
 let paused=false, libraryReady=false
 const labelMode={tun:"TUN",tproxy:"TProxy",redir:"Redir",mixed:"Mixed"}
-let ipv6=null,dnsShare=null
+let ipv6=null,dnsShare=null,autostart=null
 const stack=()=>ipv6===null?"IP 版本未知":ipv6?"双栈":"仅 IPv4"
 const hints={get tun(){return `推荐 · ${stack()} TCP / UDP，使用虚拟网卡`},get tproxy(){return `${stack()} TCP / UDP，可提前绕过国内 IP，需要内核支持`},redir:"仅代理 IPv4 TCP，不接管 UDP 和 IPv6",mixed:"不自动接管，在应用中手动设置 HTTP / SOCKS5 127.0.0.1:7890"}
 function duration(sec){
@@ -179,7 +179,7 @@ function showPage(next){
   $("appLink").hidden=!mode||mode==="mixed"
   $("manualOnly").hidden=mode!=="mixed"
   if(next!=="subs"){$("rawDNS").hidden=true;$("rawDNS").textContent=""}
-  if(next!=="more")$("token").textContent=""
+  if(next!=="more"){$("token").textContent="";clearRuntime()}
   page=next;window.scrollTo(0,0)
   if(page==="apps")openApps()
 }
@@ -196,7 +196,7 @@ for(const b of document.querySelectorAll("[data-link]"))b.onclick=()=>{
   const id=b.dataset.link
   if(id==="logs"||id==="modes"){
     navigate("more")
-    if(id==="logs"){$("logs").open=true;tool("log")}
+    if(id==="logs"){if($("logs").open)tool("log");else $("logs").open=true}
   }else navigate(id)
 }
 $("syncAll").onclick=()=>subOp("all")
@@ -207,8 +207,46 @@ function toggleSetting(id,current,action){
   $(id).checked=current===true
   if(next!==current)return act(action,next)
 }
+$("autostart").onchange=async()=>{
+  const box=$("autostart"),next=box.checked
+  box.checked=autostart===true
+  if(busy||autostart===null||next===autostart)return
+  busy=true;buttons();$("autostartState").textContent="正在保存…"
+  try{
+    await run(ctl+"autostart-set "+String(next))
+    autostart=readSetting("autostart",String(next))
+  }catch{
+    $("autostartState").textContent="保存失败，请刷新后重试"
+  }finally{busy=false;buttons()}
+}
 $("ipv6").onchange=()=>toggleSetting("ipv6",ipv6,"ipv6-set")
 $("dnsShare").onchange=()=>toggleSetting("dnsShare",dnsShare,"dns-share-set")
+function clearRuntime(){
+  $("runtimeYaml").textContent="";$("runtimeYaml").hidden=true
+  $("runtimeState").textContent="";$("hideRuntime").hidden=true
+  $("readRuntime").textContent="查看运行配置"
+}
+$("hideRuntime").onclick=clearRuntime
+$("readRuntime").onclick=async()=>{
+  if(busy)return
+  busy=true;buttons();clearRuntime()
+  const state=$("runtimeState"),yaml=$("runtimeYaml")
+  state.textContent="正在读取当前核心配置…"
+  try{
+    const text=await run(ctl+"runtime-config")
+    if(text==="offline"){state.textContent="核心未运行，没有可查看的运行配置。";return}
+    const [header,...lines]=text.split(/\r?\n/)
+    const [status,active,pid,policy,scope]=header.split(" ")
+    if(!/^(online|paused) (tun|tproxy|redir|mixed) \d+ (all|deny|allow|unknown) (apps|shared|none|unknown)$/.test(header)||!lines.length)throw Error()
+    const apps={all:"全部应用",deny:"黑名单",allow:"白名单",unknown:"应用范围未知"}
+    const dns={shared:"共享系统 DNS",apps:"仅应用 DNS",none:"未安装 DNS 规则",unknown:"DNS 范围未知"}
+    const route=active==="mixed"?"仅手动代理":apps[policy]+(status==="paused"||active==="redir"?"":" · "+dns[scope])
+    state.textContent=`${labelMode[active]} · PID ${pid} · ${status==="paused"?"已暂停接管":"核心运行中"} · ${route}`
+    yaml.textContent=lines.join("\n");yaml.hidden=false;yaml.scrollTop=0
+    $("readRuntime").textContent="刷新配置";$("hideRuntime").hidden=false
+  }catch{state.textContent="无法读取运行配置，请等待服务切换完成后重试。"}
+  finally{busy=false;buttons()}
+}
 $("refreshNet").onclick=async()=>{
   if(busy)return
   busy=true;buttons()
@@ -229,6 +267,7 @@ function buttons(){
     if(b.disabled!==disabled)b.disabled=disabled
   })
   $("syncAll").disabled=$("updateAll").disabled=$("addSub").disabled=$("saveSub").disabled=busy||!libraryReady
+  $("autostart").disabled=busy||autostart===null
   $("ipv6").disabled=busy||!mode||online||paused||ipv6===null
   $("dnsShare").disabled=busy||!mode||online||paused||dnsShare===null
   $("cn4").disabled=busy||paused||!readyCN
@@ -508,11 +547,22 @@ $("pressureRead").onclick=pressureRead
 $("tuning").ontoggle=()=>{if($("tuning").open&&!tuneSaved)tune(false)}
 $("pressure").ontoggle=()=>{if($("pressure").open)pressureRead()}
 
-let reportText=""
+let reportText="",logSource=""
+const logNames={core:"最近运行",previous:"上次运行",boot:"启动与守护",check:"配置校验",upgrade:"升级"}
 function filterReport(){
   const q=$("filter").value.trim().toLowerCase()
-  $("report").textContent=reportText.split("\n").filter(line=>line.toLowerCase().includes(q)).join("\n")||"没有符合条件的记录"
+  const category=logSource?$("logCategory").value:""
+  const lines=reportText.split("\n").filter(line=>{
+    if(!line.toLowerCase().includes(q))return false
+    if(category==="issues")return /\[(错误|警告)\]/.test(line)
+    if(category==="route")return line.includes(" → ")
+    if(category==="dns")return line.includes("DNS")||line.includes(":53 ·")
+    return true
+  })
+  $("report").textContent=lines.join("\n")||"没有符合条件的记录"
+  $("report").scrollTop=0
 }
+$("logCategory").onchange=filterReport
 $("filter").oninput=filterReport
 $("copy").onclick=async()=>{
   try{
@@ -524,8 +574,11 @@ $("copy").onclick=async()=>{
     $("note").textContent="请长按选中内容复制"
   }
 }
-function report(title,text){
-  reportText=text||"暂无记录";$("filter").value="";filterReport()
+function report(title,text,source="",summary=""){
+  if(!source||source!==logSource||!summary){$("filter").value="";$("logCategory").value=""}
+  logSource=source;$("logSummary").textContent=summary
+  $("logCategory").hidden=!summary
+  reportText=text||"暂无记录";filterReport()
   $("reportTitle").textContent=title;$("results").hidden=false
   $("results").scrollIntoView({block:"nearest"})
 }
@@ -566,26 +619,35 @@ async function tool(action,id){
       case "diagnose":showPage("more");report("本机诊断",await run(ctl+"diagnose"));break
       case "log":{
         const type=$("logType").value
-        if(!["core","check","boot","upgrade"].includes(type))return
-        report("日志摘要 · "+type,await run(ctl+"log "+type));break
+        if(!Object.prototype.hasOwnProperty.call(logNames,type))return
+        const text=await run(ctl+"log "+type)
+        const lines=text.split("\n"), summary=text.startsWith("窗口 ")?lines.shift():""
+        const stamp=new Date().toLocaleTimeString()
+        report(`${logNames[type]} · 读取于 ${stamp}`,lines.join("\n"),type,summary);break
       }
     }
     $("note").textContent=message
   }catch(e){
-    $("note").textContent=action==="check"?"校验失败，请检查配置或查看配置校验日志。":e.message
+    $("note").textContent=action==="log"?"日志读取失败，请重试。":action==="check"?"校验失败，请检查配置或查看配置校验日志。":e.message
     if(action==="log"||action==="diagnose")$("results").hidden=true
   }finally{busy=false;buttons()}
 }
 for(const b of document.querySelectorAll("[data-tool]"))b.onclick=()=>tool(b.dataset.tool)
 $("logType").onchange=()=>tool("log")
+$("logs").ontoggle=()=>{
+  if($("logs").open)return tool("log")
+  if(logSource)$("results").hidden=true
+}
 function readSetting(id,setting){
   const value=setting==="true"?true:setting==="false"?false:null
   $(id).checked=value===true
-  $(id+"State").textContent=value===null?"读取失败，请刷新后重试":(value?"已开启":"已关闭")+(online?" · 请先停止核心再修改":" · 切换即保存，下次启动生效")
+  $(id+"State").textContent=value===null?"读取失败，请刷新后重试":(value?"已开启":"已关闭")+(id==="autostart"?" · 下次开机生效":online?" · 请先停止核心再修改":" · 切换即保存，下次启动生效")
   return value
 }
 async function refresh(){
-  mode="";online=false;cnSaved="";ipv6=dnsShare=null
+  clearRuntime()
+  mode="";online=false;cnSaved="";ipv6=dnsShare=autostart=null
+  $("autostartState").textContent="状态未知"
   $("netInfo").textContent="点击刷新查看本机检测结果"
   $("dnsShareState").textContent="状态未知"
   const [status,current,pid,mark]=(await run(ctl+"status")).split(" · ")
@@ -596,7 +658,8 @@ async function refresh(){
   const summaryTask=run(ctl+"network-summary").catch(()=>"")
   const libraryTask=run(ctl+"sub-list").catch(()=>"")
   const statsTask=online?run(ctl+"metrics").catch(()=>"-1 -1"):null
-  const [v6,share,policy,count]=(await summaryTask).split(/\s+/)
+  const [v6,share,policy,count,boot]=(await summaryTask).split(/\s+/)
+  autostart=readSetting("autostart",boot)
   ipv6=readSetting("ipv6",v6);dnsShare=readSetting("dnsShare",share)
   $("policyText").textContent=["allow","deny","all"].includes(policy)?(policy==="all"?"全部应用 ›":(policy==="deny"?"黑名单":"白名单")+" · "+count+" 包 ›"):"读取失败"
   $("save").textContent=online?"保存并重启服务":"保存 · 下次启动生效"

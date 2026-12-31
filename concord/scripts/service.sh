@@ -1,3 +1,8 @@
+service_event() {
+  [ -d "${L:-}" ] || return 0
+  # Only fixed event codes; a full log partition must not block service control.
+  printf "%s service-event %s\n" "$(date +%Y-%m-%dT%H:%M:%S)" "$1" 2>/dev/null >>"$L/boot.log" || :
+}
 alive() {
   [ -s pid ] && read -r pid < pid && [ "$(readlink /proc/$pid/exe)" = "$(readlink -f "$B")" ]
 }
@@ -52,8 +57,8 @@ toggle_proxy() {
   trap '' HUP INT TERM
   if switch_hooks && alive; then
     if [ "$1" = pause ]; then
-      if dns_drop && true > paused; then echo Paused; return 0; fi
-    elif dns_install && rm -f paused; then echo Resumed; return 0; fi
+      if dns_drop && true > paused; then service_event paused; echo Paused; return 0; fi
+    elif dns_install && rm -f paused; then service_event resumed; echo Resumed; return 0; fi
     finish; fail "DNS 切换失败，已停止服务"
   fi
   if ! restore_hooks || ! alive; then
@@ -99,7 +104,7 @@ start() {
   stage_rules "$mode" || fail "Rule data: $mode"
   mkdir -p "$H/ui-official" || fail ui
   cp -R "$M/internal/dashboard/." "$H/ui-official/" || fail ui
-  render "$mode" >"$L/check.log" 2>&1 || fail "Check $L/check.log"
+  render "$mode" >"$L/check.log" 2>&1 || { service_event failed-check; fail "Check $L/check.log"; }
   export CONCORD_ROOT_TUN=1 HOME="$H" TMPDIR="$D"
   [ ! -f "$L/core.log" ] || mv -f "$L/core.log" "$L/core.previous.log"
   launch core-exec </dev/null >"$L/core.log" 2>&1 &
@@ -108,16 +113,18 @@ start() {
   until alive && ready; do
     if ! kill -0 "$pid" 2>/dev/null || [ "$n" -ge 35 ]; then
       [ "$mode" != tproxy ] || echo "核心异常退出或 1053、7893、双栈 7894 监听未就绪，请检查端口和核心日志" >tproxy.error
-      finish; fail "Startup failed: $L/core.log"
+      service_event failed-core; finish; fail "Startup failed: $L/core.log"
     fi
     sleep 1; n=$((n+1))
   done
   if ! setup_net || ! alive; then
+    service_event failed-route
     finish
     if [ "$mode" = tproxy ] && [ -s tproxy.error ]; then fail "$(head -n 1 tproxy.error)"; fi
     fail "Routing failed; stopped"
   fi
   if ! dns_install; then
+    service_event failed-dns
     reason="DNS 接管失败：检查 nat REDIRECT、owner 和 IPv6 REJECT"
     [ "$mode" != tproxy ] || echo "$reason" >tproxy.error
     finish; fail "$reason"
@@ -125,7 +132,8 @@ start() {
   echo "$mode" > running
   launch watch-exec "$pid" </dev/null >>"$L/boot.log" 2>&1 &
   watcher=$!; sleep 1
-  if ! kill -0 "$watcher" 2>/dev/null || ! alive; then finish; fail "Monitor failed: $L/boot.log"; fi
+  if ! kill -0 "$watcher" 2>/dev/null || ! alive; then service_event failed-watch; finish; fail "Monitor failed: $L/boot.log"; fi
+  service_event "ready-$mode"
   echo "Running $mode ($pid)"
 }
 
@@ -150,7 +158,7 @@ watch_core() {
 restart_service() {
   new=$mode
   if [ "$1" = mode ]; then new=$2; valid "$new"; fi
-  render "$new" >"$L/check.log" 2>&1 || fail "Invalid config; previous service kept"
+  render "$new" preflight >"$L/check.log" 2>&1 || fail "Invalid config; previous service kept"
   prev=$mode; was=0; if alive; then was=1; fi
   finish
   echo "$new" > mode || fail mode

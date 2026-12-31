@@ -8,5 +8,11 @@ mkdir -p "$ROOT/logs" || exit 1
   sleep 5
   [ ! -e "$MOD/disable" ] && [ ! -e "$MOD/remove" ] || exit 0
   "$MOD/internal/bin/subctl" state-boot "$ROOT" || exit 1
-  /system/bin/sh "$MOD/ctl.sh" start
+  # Always finish a pending layout reset, even when automatic startup is disabled.
+  enabled=$("$MOD/internal/bin/subctl" autostart-get "$ROOT") || exit 1
+  case "$enabled" in
+    true) /system/bin/sh "$MOD/ctl.sh" start;;
+    false) echo "开机自启已关闭，跳过启动";;
+    *) exit 1;;
+  esac
 ) </dev/null >>"$ROOT/logs/boot.log" 2>&1 &

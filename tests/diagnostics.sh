@@ -59,10 +59,36 @@ grep -q "规则：文件或来源异常" out; grep -q "端口：监听不完整"
 for kind in boot check upgrade core; do
   printf "PRIVATE\nlevel=error PRIVATE timeout\nPRIVATE address already in use\n" >"$L/$kind.log"
   safe_log "$kind" >out
-  test "$(cat out)" = "连接：超时
-监听：地址或端口被占用"
+  grep -Fq "[错误] 连接：超时" out
+  grep -Fq "[错误] 监听：地址或端口被占用" out
+  if grep -q PRIVATE out; then exit 1; fi
 done
-if safe_log ../core; then exit 1; fi
-awk 'BEGIN {for(i=0;i<100;i++) print "level=info PRIVATE"}' >"$L/boot.log"
-test "$(safe_log boot | grep -cx "核心：常规信息")" = 20
+if safe_log ../core || safe_log core extra; then exit 1; fi
+cat >"$L/core.previous.log" <<'END'
+[INFO] [TCP] 198.18.0.1:10000 --> PRIVATE.example:443 match GeoSite(geolocation-!cn) using Proxy
+[INFO] [TCP] 198.18.0.1:10001 --> PRIVATE.example:443 match GeoSite(geolocation-!cn) using Proxy
+[INFO] [UDP] 198.18.0.1:10002 --> 192.0.2.1:53 match GeoIP(cn) using DIRECT
+[INFO] [TCP] 198.18.0.1:10000 --> PRIVATE.example:80 match DomainSuffix(PRIVATE) using PRIVATE
+[WARNING] [DNS] lookup https://PRIVATE/?token=PRIVATE: i/o timeout
+[ERROR] [TCP] dial PRIVATE: connection refused
+[INFO] mixed proxy listening at: 127.0.0.1:7890
+[ERROR] yaml: line 26: PRIVATE
+01:23:45 [WARNING] PRIVATE
+END
+safe_log previous >out
+grep -Fq "TCP 域名#1:443 · GEOSITE(GEOLOCATION-!CN) → Proxy 代理组 ×2" out
+grep -Fq "UDP IPv4#2:53 · GEOIP(CN) → DIRECT 直连" out
+grep -Fq "域名#1:80 · DOMAINSUFFIX → 自定义策略" out
+grep -Fq "[警告] DNS：超时" out
+grep -Fq "[错误] TCP 连接：被拒绝" out
+grep -Fq "监听：已启动 · 7890" out
+grep -Fq "第 26 行" out
+grep -Fq "01:23:45 [警告]" out
+if grep -Eq "PRIVATE|192.0.2.1|198.18|127.0|token" out; then exit 1; fi
+awk 'BEGIN {print "[ERROR] tls handshake timeout";for(i=0;i<300;i++) print "[INFO] [TCP] local --> site" i ":443 match Match using Proxy"}' >"$L/core.log"
+safe_log core >out
+grep -q "TLS：超时" out
+test "$(grep -c TCP out)" = 90
+rm "$L/boot.log"; ln -s "$L/core.log" "$L/boot.log"
+test "$(safe_log boot)" = "暂无可读日志"
 echo "PASS: offline diagnostics, metrics, socket ownership and log allowlist"

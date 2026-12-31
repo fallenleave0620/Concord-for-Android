@@ -144,40 +144,105 @@ diagnose() (
 safe_log() (
   exec 2>/dev/null
   [ "$#" = 1 ] || return 1
-  case $1 in core|boot|check|upgrade) file=$L/$1.log;; *) return 1;; esac
+  case $1 in
+    core|boot|check|upgrade) file=$L/$1.log;;
+    previous) file=$L/core.previous.log;;
+    *) return 1;;
+  esac
   if ! diag_file "$file"; then echo "暂无可读日志"; return; fi
-  # Never print source fields (even timestamps, prefixes or unknown lines).
-  tail -c 65536 "$file" | tail -n 80 | kawk '
+  # No raw messages, URLs, custom policy names or endpoints cross the bridge.
+  # IDs correlate destinations within this window only. Keep failures separately.
+  tail -c 262144 "$file" | tail -n 1200 | kawk '
+    function route(s,    x,rule,action,port,addr,kind) {
+      split(s,x,/ --> | match | using /)
+      addr=x[2]; port=""
+      if (match(addr,/:[0-9]+$/)) {
+        port=RLENGTH<=6 ? substr(addr,RSTART+1)+0 : 0; addr=substr(addr,1,RSTART-1)
+        port=(port>0 && port<=65535 ? ":" port : "")
+      }
+      kind=(addr ~ /^[0-9.]+$/ ? "IPv4" : index(addr,":") ? "IPv6" : "域名")
+      if (!(addr in targets)) {serial++; targets[addr]=serial}
+      rule=x[3]; sub(/[(].*/,"",rule)
+      if (rule !~ /^(geosite|geoip|match|ruleset|rule-set|domain|domainsuffix|domainkeyword|domain-suffix|domain-keyword|ipcidr|ip-cidr|ipcidr6|processname|processpath|network|dstport|srcport)$/) rule="其他规则"
+      if(x[3] ~ /^(geosite|geoip)[(](cn|private|geolocation-!cn)[)]$/)rule=x[3]
+      action=(x[4] ~ /^direct( |$)/ ? "DIRECT 直连" : x[4] ~ /^reject(-drop)?( |$)/ ? "REJECT 拒绝" : x[4] ~ /^proxy( |$)/ ? "Proxy 代理组" : "自定义策略")
+      return kind "#" targets[addr] port " · " toupper(rule) " → " action
+    }
+    function save(line,bad) {
+      if(line==last && NR==lastNR+1){repeat[n]++;lastNR=NR;return}
+      last=line; lastNR=NR; rows[++n]=line
+      if(bad) errors[++ne]=n; else normal[++nn]=n
+    }
     {
-      s=tolower($0)
-      if (s ~ /cannot leave manager cgroup/) msg="启动：无法离开管理器进程组"
+      s=tolower($0); if(!length(s)) next
+      lv=(s ~ /\[(error|fatal)\]|level=(error|fatal)|panic:/ ? "错误" : s ~ /\[warn(ing)?\]|level=warn/ ? "警告" : "信息")
+      proto=(s ~ /\[tcp\]/ ? "TCP " : s ~ /\[udp\]/ ? "UDP " : "")
+      ctx=(s ~ /dns|lookup |resolver|resolve host/ ? "DNS" : s ~ /tls|x509|certificate/ ? "TLS" : s ~ /tproxy/ ? "TProxy" : s ~ /\[tun\]|ccord0|dev\/tun/ ? "TUN" : s ~ /provider/ ? "提供者" : "连接")
+      msg=""; problem=1
+      if (s ~ / service-event /) {
+        problem=0
+        if(s ~ / service-event paused$/) msg="已暂停自动接管，核心仍运行"
+        else if(s ~ / service-event resumed$/) msg="已恢复自动接管"
+        else if(s ~ / service-event stopped$/) msg="已执行停止服务"
+        else if(s ~ / service-event ready-(tun|tproxy|mixed|redir)$/) {
+          split(s,parts,"ready-");msg="服务就绪 · " toupper(parts[2])
+        }
+        else if(s ~ / service-event failed-check$/) {problem=1;msg="启动：配置预检失败，查看配置校验日志"}
+        else if(s ~ / service-event failed-core$/) {problem=1;msg="启动：核心退出或监听未就绪"}
+        else if(s ~ / service-event failed-route$/) {problem=1;msg="启动：路由接管失败"}
+        else if(s ~ / service-event failed-dns$/) {problem=1;msg="启动：DNS 接管失败"}
+        else if(s ~ / service-event failed-watch$/) {problem=1;msg="启动：守护进程失败"}
+        else {hidden++;next}
+      }
+      else if (lv=="信息" && proto!="" && s ~ / --> [^ ]+ match [^ ]+ using .+/) {msg=route(s); problem=0}
+      else if (s ~ /cannot leave manager cgroup/) msg="启动：无法离开管理器进程组"
       else if (s ~ /reason=tun-missing/) msg="守护：虚拟网卡丢失"
       else if (s ~ /reason=core-exited/) msg="守护：核心已退出"
-      else if (s ~ /reason=disabled/) msg="守护：模块已禁用"
-      else if (s ~ /hot upgrade ok/) msg="升级：热升级完成"
+      else if (s ~ /reason=disabled/) {msg="守护：模块已禁用";problem=0}
+      else if (s ~ /hot upgrade ok/) {msg="升级：热升级完成";problem=0}
       else if (s ~ /recovery incomplete/) msg="升级：恢复不完整，需重启"
       else if (s ~ /failed preflight/) msg="升级：预检查未通过"
-      else if (s ~ /address already in use/) msg="监听：地址或端口被占用"
-      else if (s ~ /permission denied|operation not permitted/) msg="系统：权限不足"
-      else if (s ~ /configuration file .*test is successful|configuration test successful/) msg="配置：校验通过"
-      else if (s ~ /parse config|invalid config|unmarshal|yaml:|module-owned fields/) msg="配置：解析或校验异常"
-      else if (s ~ /routing failed/) msg="路由：接管失败"
+      else if (s ~ /address already in use|listening at|listening on/) {
+        problem=(s ~ /address already in use/);msg=(problem?"监听：地址或端口被占用":"监听：已启动")
+        if(match(s,/:(1053|789[0234]|9090)([^0-9]|$)/)){p=substr(s,RSTART+1,4)+0;msg=msg " · " p}
+      }
+      else if (s ~ /permission denied|operation not permitted/) msg=ctx "：权限不足"
+      else if (s ~ /configuration file .*test is successful|configuration test successful|^concord-check: ok$/) {msg="配置：校验通过";problem=0}
+      else if (s ~ /module-owned fields/) msg="配置：请移除模块管理的端口、监听器或 TUN 字段"
+      else if (s ~ /parse config|invalid config|unmarshal|yaml:|校验失败|无法解析|配置无效|concord-check: failed/) {
+        msg="配置：解析或校验失败"
+        if(match(s,/line [0-9]+/) && RLENGTH<=12)msg=msg " · 第 " (substr(s,RSTART+5,RLENGTH-5)+0) " 行"
+      }
+      else if (s ~ /routing failed|接管失败/) msg="路由：接管失败，请查看内核扩展与 DNS 状态"
       else if (s ~ /monitor failed/) msg="守护：启动失败"
-      else if (s ~ /timeout|timed out/) msg="连接：超时"
-      else if (s ~ /connection refused/) msg="连接：被拒绝"
-      else if (s ~ /network is unreachable/) msg="连接：网络不可达"
-      else if (s ~ /fatal|panic:|error|failed/) msg="错误：请检查本地日志"
-      else if (s ~ /level=warn/) msg="警告：请检查本地日志"
-      else if (s ~ /watch pid=/) msg="守护：正在启动"
-      else if (s ~ /core pid=/) msg="核心：正在启动"
-      else if (s ~ /listening at|listening on/) msg="监听：已启动"
-      else if (s ~ /level=info/) msg="核心：常规信息"
-      else next
-      events[n++ % 20]=msg
+      else if (s ~ /startup failed/) msg="启动：核心退出或监听未就绪"
+      else if (s ~ /timeout|timed out|deadline exceeded/) msg=ctx "：超时"
+      else if (s ~ /nxdomain|no such host|name or service not known/) msg="DNS：域名不存在或未解析"
+      else if (s ~ /servfail|server misbehaving/) msg="DNS：上游解析失败"
+      else if (s ~ /certificate|x509/) msg="TLS：证书校验异常"
+      else if (s ~ /handshake/) msg=ctx "：握手异常"
+      else if (s ~ /connection refused/) msg=ctx "：被拒绝"
+      else if (s ~ /connection reset|broken pipe/) msg=ctx "：连接被重置或中断"
+      else if (s ~ /network is unreachable|no route to host/) msg=ctx "：网络不可达"
+      else if (s ~ /too many open files/) msg="系统：文件描述符耗尽"
+      else if (s ~ /no space left/) msg="系统：存储空间不足"
+      else if (s ~ /\[oom\]/) {problem=0;msg=(s~/eased/?"内存压力缓解":s~/report-only/?"温和保护，保留连接":s~/closed connections/?"主动保护，已关闭连接":s~/cannot start/?"内存保护启动失败":"内存压力预警")}
+      else if (s ~ /watch pid=|core pid=|^running |^\[info\] started|开机自启已关闭/) {
+        problem=0;msg=(s~/watch pid=/?"守护：启动":s~/core pid=/?"核心：正在启动":s~/开机自启已关闭/?"已关闭开机自启":"核心：已启动")
+      }
+      else if (lv!="信息" || s ~ /failed|error:/) msg=(ctx=="连接" && proto==""?"其他":ctx) "：未分类异常"
+      else {hidden++;next}
+      if(problem && lv=="信息") lv="错误"
+      stamp=""
+      if(match(s,/^([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][t ])?[0-2][0-9]:[0-5][0-9]:[0-5][0-9]/)) stamp=substr(s,1,RLENGTH) " "
+      save(stamp "[" lv "] " proto msg,lv!="信息")
     }
     END {
-      if (!n) print "未识别到可安全展示的事件"
-      for(i=(n>20?n-20:0);i<n;i++) print events[i%20]
+      for(i=ne;i>0 && i>ne-30;i--) keep[errors[i]]=1
+      for(i=nn;i>0 && i>nn-90;i--) keep[normal[i]]=1
+      printf "窗口 %d 行 · 警告/错误 %d 组 · 信息 %d 组 · 略过 %d 行\n",NR,ne,nn,hidden
+      for(i=n;i>0;i--)if(keep[i]) print rows[i] (repeat[i]?" ×" (repeat[i]+1):"")
+      if(!n)print "没有可展示的事件。请检查日志级别，或查看本机诊断。"
     }
-  ' || echo "无法读取日志"
+  ' || return 1
 )

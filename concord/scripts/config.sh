@@ -44,7 +44,13 @@ EOF
       echo '  - {name: tp6, type: tproxy, listen: "::1", port: "7894", udp: true}' >> "$dest" || return 1
     fi
   fi
-  cat "$src" >> "$dest" && "$B" -t -c "$D/$dest"
+  cat "$src" >> "$dest" || return 1
+  if "$B" -t -c "$D/$dest"; then
+    echo "concord-check: ok" >&2
+  else
+    echo "concord-check: failed" >&2
+    return 1
+  fi
 }
 
 sub_change() {
