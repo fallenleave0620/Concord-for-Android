@@ -6,7 +6,7 @@ import urllib.request
 TAG = "android-arm64-v0.1.1+3-root-tun.1"
 SHA256 = "d48a7c09a0322d57337d4e294fd3e37a1d0f09dbd000d330e14bcf2adc63d444"
 ASSET = "concord-android-arm64"
-URL = ("https://github.com/fallenleave0620/concord/releases/download/"
+URL = ("https://github.com/fallenleave0620/Concord-for-Android/releases/download/"
        + TAG.replace("+", "%2B") + "/" + ASSET)
 
 

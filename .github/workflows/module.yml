@@ -45,7 +45,7 @@ jobs:
 
   publish:
     if: >-
-      github.repository == 'fallenleave0620/concord' && github.ref == 'refs/heads/magisk-module' && startsWith(github.event.head_commit.message, 'release: module-v')
+      github.repository == 'fallenleave0620/Concord-for-Android' && github.ref == 'refs/heads/magisk-module' && startsWith(github.event.head_commit.message, 'release: module-v')
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -1,0 +1,13 @@
+name: Concord Android arm64
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    if: github.repository == 'fallenleave0620/Concord-for-Android' && github.ref == 'refs/heads/magisk-module'
+    permissions:
+      contents: write
+    uses: fallenleave0620/Concord-for-Android/.github/workflows/concord-arm64.yml@main

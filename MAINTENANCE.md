@@ -21,7 +21,7 @@
 
 ## 独立核心与模块的发布边界
 
-- `main` 的 [Android arm64 工作流](https://github.com/fallenleave0620/concord/blob/main/.github/workflows/concord-arm64.yml) 跟踪上游正式版，应用 Root TUN 补丁并检查产物标记。补丁不适用时应修复补丁，不能跳过检查。普通 CLI 默认不启用 Root TUN。
+- 默认分支 `magisk-module` 每 6 小时或手动调用 `main` 的 [Android arm64 工作流](https://github.com/fallenleave0620/Concord-for-Android/blob/main/.github/workflows/concord-arm64.yml) 跟踪上游正式版，应用 Root TUN 补丁并检查产物标记。补丁不适用时应修复补丁，不能跳过检查。普通 CLI 默认不启用 Root TUN。
 - WebUI 读取本仓库 Latest 中的 `concord-android-arm64`，不是上游二进制。`v0.1.1+3` 的补丁重编标签为 `android-arm64-v0.1.1+3-root-tun.1`，不能用旧的同基线标签代替。模块仍发布为 Pre-release，不抢占 Latest；更新 Latest 不会替换模块 ZIP 内固定的核心。
 - [下载校验](tools/subctl/core.go)负责复查标签、摘要、大小和 ELF；[槽位管理](concord/scripts/core.sh)负责检查补丁标记、按当前模式预检并切换。`cores/active` 首行记录槽位、标签和可选的 `tun` 标记，次行仅用于首次启动回退。[服务脚本](concord/scripts/service.sh)确认就绪后保留首行。不要手改槽位记录。
 

@@ -515,7 +515,7 @@ const memHints={
 const tuneKeys={limit:"memLimit",margin:"memMargin",interval:"smartInterval",tolerance:"smartTolerance"}
 let tuneSaved=null
 let installedCore=null,installedTun=false,coreCandidate=null
-const coreRepo="fallenleave0620/concord"
+const coreRepo="fallenleave0620/Concord-for-Android"
 function coreGuard(){
   const locked=!mode||online||paused
   $("coreGuard").textContent=locked?"请先到概览停止服务再安装或恢复，暂停接管不等于停止。":"安装或恢复后，到概览启动服务生效。"

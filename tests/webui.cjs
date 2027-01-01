@@ -83,7 +83,7 @@ async function test(){
   delete release.bundled
   await $("coreCheck").onclick();assert.match($("coreCandidate").textContent,/SHA-256/);assert(!$("coreInstall").disabled)
   const cmd=`core-install ${tag} ${sha256}`
-  context.confirm=text=>{assert(text.includes(sha256)&&text.includes("Root")&&text.includes("fallenleave0620/concord"));return false}
+  context.confirm=text=>{assert(text.includes(sha256)&&text.includes("Root")&&text.includes("fallenleave0620/Concord-for-Android"));return false}
   await $("coreInstall").onclick();assert(!calls.includes(cmd))
   context.confirm=()=>true;await $("coreInstall").onclick()
   assert(calls.includes(cmd));assert(!$("coreReset").disabled);assert($("coreCurrent").textContent.includes(tag))

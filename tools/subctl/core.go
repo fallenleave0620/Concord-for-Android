@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	coreLatest    = "https://api.github.com/repos/fallenleave0620/concord/releases/latest"
-	coreDownloads = "https://github.com/fallenleave0620/concord/releases/download/"
+	coreLatest    = "https://api.github.com/repos/fallenleave0620/Concord-for-Android/releases/latest"
+	coreDownloads = "https://github.com/fallenleave0620/Concord-for-Android/releases/download/"
 	coreBinary    = "concord-android-arm64"
 	coreMaxSize   = 256 << 20
 )

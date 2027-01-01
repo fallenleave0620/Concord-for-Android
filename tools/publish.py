@@ -10,7 +10,7 @@ import time
 import urllib.request
 import zipfile
 
-REPO = "fallenleave0620/concord"
+REPO = "fallenleave0620/Concord-for-Android"
 BRANCH = "magisk-module"
 RAW = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/"
 FEED = RAW + "update.json"

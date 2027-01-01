@@ -44,7 +44,7 @@ require(b"Permission is hereby granted" in license_data, "check Zashboard licens
 update = json.loads(Path("release.json").read_text())
 version = update["version"].removeprefix("v")
 name = f"Concord-Root-{version}-arm64.zip"
-require(update["zipUrl"] == f"https://github.com/fallenleave0620/concord/releases/download/module-v{version}/{name}", "zipUrl")
+require(update["zipUrl"] == f"https://github.com/fallenleave0620/Concord-for-Android/releases/download/module-v{version}/{name}", "zipUrl")
 root = Path("module")
 paths = ["action.sh", "ctl.sh", "customize.sh", "service.sh", "uninstall.sh", "skip_mount",
          "module.prop", "README.md", "META-INF/com/google/android/update-binary",

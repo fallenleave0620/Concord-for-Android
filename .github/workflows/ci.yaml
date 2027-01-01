@@ -1,0 +1,12 @@
+name: ci
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  select-main:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Select main in Run workflow to run Rust CI. Android module builds use module.yml."
+          exit 1

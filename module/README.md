@@ -70,7 +70,7 @@ apps:
 
 ## 更新 Concord 代理核心
 
-在「更多 → Concord 核心」手动检查 `fallenleave0620/concord` 的最新正式 Release。只使用 `android-arm64-v…` 下的 `concord-android-arm64`，不读取模块 Pre-release。需要设备 curl 能直接连接 GitHub；停止代理后若无法下载，原核心不会被替换。
+在「更多 → Concord 核心」手动检查 `fallenleave0620/Concord-for-Android` 的最新正式 Release。只使用 `android-arm64-v…` 下的 `concord-android-arm64`，不读取模块 Pre-release。需要设备 curl 能直接连接 GitHub；停止代理后若无法下载，原核心不会被替换。
 
 停止服务后核对来源、标签和 SHA-256，确认后才下载。模块会重新核对 GitHub 摘要、文件大小、Android arm64 ELF 和配置，再切换版本。摘要可检测文件损坏或检查后发生的变化，不是独立签名。新程序将以 Root 权限运行，只安装你信任的版本。
 

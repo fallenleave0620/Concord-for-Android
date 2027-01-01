@@ -18,9 +18,9 @@ Concord for Android（原 Concord Root）是为已 Root 的 Android arm64 设备
 - **TProxy**：可让中国大陆 IP 提前直连，优先使用 ipset，不可用时回退到 iptables 分桶。
 - **Redir / Mixed**：前者只接管 IPv4 TCP，后者仅提供本机 HTTP / SOCKS5 代理端口。
 
-[KernelSU 更新清单](update.json) · [维护与发版指南](MAINTENANCE.md) · [构建记录](https://github.com/fallenleave0620/concord/actions/workflows/module.yml)
+[KernelSU 更新清单](update.json) · [维护与发版指南](MAINTENANCE.md) · [构建记录](https://github.com/fallenleave0620/Concord-for-Android/actions/workflows/module.yml)
 
-[下载 v1.1.1 预发布版（arm64）](https://github.com/fallenleave0620/concord/releases/tag/module-v1.1.1) · [安装、配置和排障](module/README.md) · [更新记录](CHANGELOG.md) · [全部版本](https://github.com/fallenleave0620/concord/releases)
+[下载 v1.1.1 预发布版（arm64）](https://github.com/fallenleave0620/Concord-for-Android/releases/tag/module-v1.1.1) · [安装、配置和排障](module/README.md) · [更新记录](CHANGELOG.md) · [全部版本](https://github.com/fallenleave0620/Concord-for-Android/releases)
 
 v1.1.1 去除了管理页按钮、底部导航和折叠标题点按时的蓝色方框，保留按压反馈和键盘焦点提示。若 KernelSU 暂未显示新版，可从上方预发布页下载模块 ZIP 覆盖安装。
 
@@ -31,7 +31,7 @@ v1.1.1 去除了管理页按钮、底部导航和折叠标题点按时的蓝色�
 ## 更新模块还是更新核心？
 
 - **更新管理页、脚本或内置核心**：在 KernelSU 中检查模块更新，或从本仓库的 `module-v…` 预发布下载模块 ZIP，原地覆盖安装。不要把 GitHub Latest 中的命令行程序当作模块刷入。
-- **只更新代理核心**：在「更多 → Concord 核心」检查本仓库自行编译的 [Android arm64 正式版](https://github.com/fallenleave0620/concord/releases/latest)。检查时可以保持运行；安装或恢复内置核心前必须停止服务，暂停接管不算停服。
+- **只更新代理核心**：在「更多 → Concord 核心」检查本仓库自行编译的 [Android arm64 正式版](https://github.com/fallenleave0620/Concord-for-Android/releases/latest)。检查时可以保持运行；安装或恢复内置核心前必须停止服务，暂停接管不算停服。
 
 TUN、TProxy、Redir 和 Mixed 均支持带 Root TUN 补丁的更新核心。已有独立核心会在同代模块升级后保留。详见[更新与回退](module/README.md#更新-concord-代理核心)。
 
@@ -48,7 +48,7 @@ TUN、TProxy、Redir 和 Mixed 均支持带 Root TUN 补丁的更新核心。已
 
 ## 构建和开源许可
 
-[模块工作流](.github/workflows/module.yml) 直接打包与管理页更新同源的 [Android arm64 正式版](https://github.com/fallenleave0620/concord/releases/tag/android-arm64-v0.1.1+3-root-tun.1)，校验固定 SHA-256、架构与 Root TUN 标记。若最新正式版与内置核心相同，无需重复下载；已装其他版本可停服后恢复内置。构建与发布分开，校验公开下载后再更新 KernelSU 清单。
+[模块工作流](.github/workflows/module.yml) 直接打包与管理页更新同源的 [Android arm64 正式版](https://github.com/fallenleave0620/Concord-for-Android/releases/tag/android-arm64-v0.1.1+3-root-tun.1)，校验固定 SHA-256、架构与 Root TUN 标记。若最新正式版与内置核心相同，无需重复下载；已装其他版本可停服后恢复内置。构建与发布分开，校验公开下载后再更新 KernelSU 清单。
 
 | 组件与对应源码 | 许可及说明 |
 | --- | --- |
@@ -57,4 +57,4 @@ TUN、TProxy、Redir 和 Mixed 均支持带 Root TUN 补丁的更新核心。已
 | [Go](https://go.dev/LICENSE) / [go-yaml v3.0.1](https://github.com/go-yaml/yaml/tree/v3.0.1) | BSD-3-Clause / MIT 及 Apache-2.0，保留 NOTICE |
 | [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) / [china-operator-ip](https://github.com/gaoyifan/china-operator-ip) | GeoSite、GeoIP 及 CN 双栈网段，数据归各上游作者所有，适用各自的许可与来源声明。 |
 
-分发包保留 `META-INF/licenses/` 中的许可文本与声明。安装时排除 `META-INF/`，这些文件不进入手机模块目录。核心对应源码由上表固定提交、补丁及[原始构建脚本](https://github.com/fallenleave0620/concord/tree/bd82677f/.github)组成。
+分发包保留 `META-INF/licenses/` 中的许可文本与声明。安装时排除 `META-INF/`，这些文件不进入手机模块目录。核心对应源码由上表固定提交、补丁及[原始构建脚本](https://github.com/fallenleave0620/Concord-for-Android/tree/bd82677f/.github)组成。
