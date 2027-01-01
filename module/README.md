@@ -1,4 +1,4 @@
-# Concord for Android v1.1.0 · Android arm64 测试版
+# Concord for Android v1.1.1 · Android arm64 测试版
 
 在 KernelSU 的「订阅」合并多个来源的节点，在「应用」选择要代理或绕过的应用，再从「概览」启动服务。节点和策略在 Zashboard 中切换。
 
