@@ -1,0 +1,22 @@
+--- a/crates/tun/src/device/hosted.rs
++++ b/crates/tun/src/device/hosted.rs
+@@ -15,3 +15,19 @@
+     pub fn create(_options: &TunOptions) -> io::Result<Self> {
++        #[cfg(all(target_os = "android", target_arch = "aarch64"))]
++        if std::env::var_os("CONCORD_ROOT_TUN").as_deref() == Some(std::ffi::OsStr::new("1")) {
++            use std::os::fd::AsRawFd;
++            let fd = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tun")?;
++            // arm64 Android ifreq: IFNAMSIZ followed by the union. Never join an existing TUN.
++            let mut req = [0_u64; 5];
++            req[0] = u64::from_ne_bytes(*b"ccord0\0\0");
++            req[2] = 0x9001; // IFF_TUN | IFF_NO_PI | IFF_TUN_EXCL
++            #[allow(unsafe_code, reason = "Android TUNSETIFF takes a writable ifreq")]
++            // SAFETY: fd is open and req is an aligned 40-byte arm64 ifreq.
++            let rc = unsafe { libc::ioctl(fd.as_raw_fd(), 0x400454ca, req.as_mut_ptr()) };
++            if rc < 0 {
++                return Err(io::Error::last_os_error());
++            }
++            return Self::adopt(fd.into());
++        }
+         Err(io::Error::new(
+             io::ErrorKind::Unsupported,
