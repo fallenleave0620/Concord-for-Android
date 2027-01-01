@@ -1,3 +1,11 @@
+# Concord for Android v1.0.7 · arm64
+
+- 修复开机自启和热升级时，查询应用 UID 继承私有日志描述符，导致接管失败的问题。
+- 内置核心改用本仓库 Android arm64 正式版 v0.1.1+3-root-tun.1。最新正式版与内置核心相同时不再重复下载，保留独立更新和回退。
+- 订阅 DNS 覆写显示 Mihomo 原字段名。开启覆写后可选择「使用模块默认 DNS」，保留手动填写的内容。
+- 精简模块描述，适配 KernelSU 管理页状态栏、吸顶提示和底部手势区。
+- v1.0.x 可原地覆盖。未显示 Updated live 时请重启。v0.x 请先备份，升级后需重新添加订阅。整包冷启动和热升级仍待真机验收。
+
 # Concord for Android v1.0.6 · arm64
 
 - 更多 → Concord 核心：手动检查本仓库 Android arm64 正式版，停服后安装或恢复内置核心。TUN、TProxy、Redir 和 Mixed 均可使用带 Root TUN 补丁的更新核心。
