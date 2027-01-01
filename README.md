@@ -46,6 +46,14 @@ TUN、TProxy、Redir 和 Mixed 均支持带 Root TUN 补丁的更新核心。已
 | [tests](tests/) | 隔离的安装、升级、服务、订阅和网络模拟 |
 | [build.py](build.py) | 按允许清单组装 ZIP；`release.json` 为候选版本，公开验证后才更新 `update.json` |
 
+## Contributors
+
+- [fallenleave0620](https://github.com/fallenleave0620) · 项目维护与真机验证
+- ChatGPT（OpenAI）· AI 辅助开发、测试与文档
+- Gemini（Google）· AI 辅助开发、测试与文档
+
+参与开发前请阅读 [项目协作约束](AGENT.md) 与 [维护手册](MAINTENANCE.md)。
+
 ## 构建和开源许可
 
 [模块工作流](.github/workflows/module.yml) 直接打包与管理页更新同源的 [Android arm64 正式版](https://github.com/fallenleave0620/Concord-for-Android/releases/tag/android-arm64-v0.1.1+3-root-tun.1)，校验固定 SHA-256、架构与 Root TUN 标记。若最新正式版与内置核心相同，无需重复下载；已装其他版本可停服后恢复内置。构建与发布分开，校验公开下载后再更新 KernelSU 清单。
