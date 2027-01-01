@@ -15,7 +15,7 @@ case $1 in
   core-check) echo '{"tag":"android-arm64-v1.2.3","sha256":"abc","size":42}';;
   core-fetch) [ ! -e reject ] && cp ../fixture "$4";;
   render) echo "dns: {}";;
-  state-export) :;;
+  state-export|stage-ui) :;;
   *) exit 2;;
 esac
 EOF

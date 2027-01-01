@@ -67,6 +67,14 @@ func fetch(link, agent string) (string, *usage) {
 	return string(b), usage
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "dns-mode" {
+		fmt.Println(startupDNS())
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "stage-ui" {
+		need(stageDashboard(os.Args[2], os.Args[3]) == nil, "面板缓存同步失败")
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "core-check" || os.Args[1] == "core-fetch") {
 		if err := coreCommand(os.Args[1:]); err != nil {
 			need(false, err.Error())

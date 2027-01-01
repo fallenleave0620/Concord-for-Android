@@ -25,11 +25,29 @@ rmdir runtime/lock
 cat >>internal/scripts/service.sh <<'EOF'
 alive() { pid=123; [ -s running ]; }
 ready() { return 0; }
+dns_refresh() { test -d lock && touch refreshed; }
 ipt() { echo "$*" >>trace; }
 ip() { exit 90; }
 tm() { exit 91; }
 kill() { rm -f running; }
 EOF
+test "$(sh ./ctl.sh recovery-get)" = true
+echo "job 3 tproxy 核心异常退出" >runtime/recovery.pending
+sh ./ctl.sh recovery-set false
+test ! -e runtime/recovery.pending; grep -q 已取消 runtime/recovery.last
+rm runtime/recovery.last
+test "$(sh ./ctl.sh recovery-get)" = false
+if sh ./ctl.sh recovery-set invalid; then exit 1; fi
+sh ./ctl.sh recovery-set true
+echo "最近恢复" >runtime/recovery.last
+test "$(sh ./ctl.sh recovery-get | tail -1)" = 最近恢复
+echo tproxy >runtime/running
+sh ./ctl.sh dns-refresh 456
+test ! -e runtime/refreshed
+: >runtime/paused; sh ./ctl.sh dns-refresh 123; rm runtime/paused
+test ! -e runtime/refreshed
+sh ./ctl.sh dns-refresh 123; test -f runtime/refreshed
+rm runtime/running
 if sh ./ctl.sh pause; then exit 2; fi
 echo mixed >runtime/running
 for op in pause resume; do if sh ./ctl.sh "$op"; then exit 3; fi; done

@@ -47,9 +47,34 @@ grep -q "DNS：未检测到" out
 ln -s "socket:[1444]" mock/proc/23/fd/1053
 echo "0: 0:041D 0 07 0 0 0 0 0 1444" >>mock/proc/net/udp
 rm paused
+diag_alive
+if diag_ports >/dev/null; then exit 1; fi
+echo "0: 0:041D 0 0A 0 0 0 0 0 1445" >>mock/proc/net/tcp
+if diag_ports >/dev/null; then exit 1; fi # not owned by this PID
+ln -s "socket:[1445]" mock/proc/23/fd/1053tcp
+diag_ports startup >/dev/null
+(
+  mode=tproxy; echo true >ipv6
+  for port in 1ED5 1ED6; do
+    if diag_ports startup >/dev/null; then exit 1; fi
+    for proto in tcp udp; do
+      state=0A; [ "$proto" != udp ] || state=07
+      ln -s "socket:[2$port$state]" "mock/proc/23/fd/$port$state"
+      echo "0: 0:$port 0 $state 0 0 0 0 0 2$port$state" >>mock/proc/net/$proto
+    done
+  done
+  diag_ports startup >/dev/null
+)
 diagnose >out
 for msg in "服务：运行中" "守护：运行中" "端口：核心监听正常" "路由：已检测到接管规则" "规则：所需文件可读"; do grep -Fxq "$msg" out; done
-grep -q "DNS：检测到" out
+grep -q "DNS：核心 1053" out
+echo 10000-99999 >uid.ranges
+dns_hook() { return 0; }
+smoke_check >smoke
+grep -q "异常或无法确认：0 项" smoke
+dns_hook() { return 1; }
+smoke_check >smoke
+grep -q "异常或无法确认：2 项" smoke
 test "$(cat sockets)" = sentinel
 if grep -q PRIVATE out; then exit 1; fi
 : > "$ROOT/rules/GeoSite.dat"

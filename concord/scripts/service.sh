@@ -6,26 +6,15 @@ service_event() {
 alive() {
   [ -s pid ] && read -r pid < pid && [ "$(readlink /proc/$pid/exe)" = "$(readlink -f "$B")" ]
 }
-listening() {
-  hex=$(printf "%04X" "$1")
-  for sock in /proc/"$pid"/fd/*; do readlink "$sock"; done |
-    sed -n "s/^socket:\[\([0-9]*\)\]$/\1/p" > sockets
-  proto=${2:-tcp}; state=0A; [ "$proto" != udp ] || state=07
-  set -- sockets /proc/net/"$proto"
-  [ ! -r "/proc/net/${proto}6" ] || set -- "$@" "/proc/net/${proto}6"
-  kawk -v state="$state" -v p=":$hex" 'NR==FNR { a[$1]=1; next } $4==state && $2 ~ (p "$") && ($10 in a) {ok=1} END {exit !ok}' "$@"
-}
 ready() {
-  listening 9090 && listening 7890 || return 1
-  case $mode in
-    tun) listening 1053 && listening 1053 udp && [ -e /sys/class/net/ccord0 ];;
-    tproxy) listening 1053 && listening 1053 udp && listening 7893 && listening 7893 udp || return 1
-      if ipv6_enabled; then listening 7894 && listening 7894 udp; fi;;
-    redir) listening 7892;;
-    mixed) return 0;;
-  esac
+  diag_ports startup >/dev/null 2>&1 || return 1
+  [ "$mode" != tun ] || [ -e /sys/class/net/ccord0 ]
 }
 finish() {
+  if [ -s recovery.pending ] && read -r _id _delay _mode recovery_reason < recovery.pending; then
+    recovery_record 已取消
+  fi
+  rm -f recovery.pending service.id
   dns_drop || echo "DNS 清理失败" >&2
   cleanup
   if alive; then
@@ -100,11 +89,10 @@ start() {
   fi
   dns_drop || fail "DNS 旧规则未清理"
   cleanup
-  rm -f paused || fail "Cannot clear pause state"
+  rm -f paused recovery.pending service.id || fail "Cannot clear pause state"
   if [ "$mode" = tun ] && [ -e /sys/class/net/ccord0 ]; then fail "ccord0 occupied"; fi
   stage_rules "$mode" || fail "Rule data: $mode"
-  mkdir -p "$H/ui-official" || fail ui
-  cp -R "$M/internal/dashboard/." "$H/ui-official/" || fail ui
+  "$M/internal/bin/subctl" stage-ui "$M/internal/dashboard" "$H/ui-official" || fail ui
   render "$mode" >"$L/check.log" 2>&1 || { service_event failed-check; fail "Check $L/check.log"; }
   export CONCORD_ROOT_TUN=1 HOME="$H" TMPDIR="$D"
   [ ! -f "$L/core.log" ] || mv -f "$L/core.log" "$L/core.previous.log"
@@ -112,7 +100,7 @@ start() {
   pid=$!; echo "$pid" > pid
   n=0
   until alive && ready; do
-    if ! kill -0 "$pid" 2>/dev/null || [ "$n" -ge 35 ]; then
+    if ! kill -0 "$pid" 2>/dev/null || [ "$n" -ge 37 ]; then
       [ "$mode" != tproxy ] || echo "核心异常退出或 1053、7893、双栈 7894 监听未就绪，请检查端口和核心日志" >tproxy.error
       service_event failed-core; finish
       if core_trial && ! kill -0 "$pid" 2>/dev/null; then
@@ -122,7 +110,8 @@ start() {
       fi
       fail "Startup failed: $L/core.log"
     fi
-    sleep 1; n=$((n+1))
+    if [ "$n" -lt 4 ]; then sleep 0.5 || sleep 1; else sleep 1; fi
+    n=$((n+1))
   done
   if ! setup_net || ! alive; then
     service_event failed-route
@@ -136,7 +125,13 @@ start() {
     [ "$mode" != tproxy ] || echo "$reason" >tproxy.error
     finish; fail "$reason"
   fi
-  echo "$mode" > running
+  # Some Android policies restrict the UUID sysctl. mktemp still gives this
+  # launch a unique ticket without depending on that permission.
+  if ! echo "$mode" > running || ! CONCORD_WATCH_ID=$(mktemp service.XXXXXX) ||
+     ! mv -f "$CONCORD_WATCH_ID" service.id || ! echo "$CONCORD_WATCH_ID" > service.id; then
+    finish; fail "Cannot record service generation"
+  fi
+  export CONCORD_WATCH_ID
   launch watch-exec "$pid" </dev/null >>"$L/boot.log" 2>&1 &
   watcher=$!; sleep 1
   if ! kill -0 "$watcher" 2>/dev/null || ! alive; then service_event failed-watch; finish; fail "Monitor failed: $L/boot.log"; fi
@@ -145,7 +140,78 @@ start() {
   echo "Running $mode ($pid)"
 }
 
+# The exiting watcher owns the delay, never the ctl lock. A token ties both
+# sides of the delay to one launch, independent of PID reuse.
+recovery_allowed() {
+  [ ! -e "$ROOT/recovery-off" ] && [ ! -e paused ] &&
+    [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ] && [ ! -e "$M/update" ] &&
+    [ ! -e /data/adb/modules_update/concord_root ] && [ ! -e "$ROOT/.reset-request" ]
+}
+recovery_record() {
+  printf "%s %s %s\n" "$(date +%Y-%m-%dT%H:%M:%S)" "$recovery_reason" "$1" > recovery.last.new &&
+    mv -f recovery.last.new recovery.last || :
+}
+recovery_clock() {
+  read -r clock _idle < /proc/uptime || return 1
+  clock=${clock%%.*}
+  read -r boot_id < /proc/sys/kernel/random/boot_id || return 1
+}
+recovery_window() {
+  recovery_clock || return 1
+  first=0; second=0
+  if [ -s recovery.window ] && read -r window_boot recent older < recovery.window && [ "$window_boot" = "$boot_id" ]; then
+    case "$recent:$older" in *[!0-9:]*|:*|*:) return 1;; esac
+    if [ "$recent" -gt 0 ] && [ $((clock-recent)) -lt 300 ]; then first=$recent; fi
+    if [ "$older" -gt 0 ] && [ $((clock-older)) -lt 300 ]; then second=$older; fi
+  fi
+  [ "$second" = 0 ]
+}
+reap_core() {
+  [ -s pid ] && [ "$(cat pid)" = "$1" ] || return 0
+  [ "$(cat service.id 2>/dev/null)" = "$3" ] || return 0
+  retry=no
+  case "$2" in
+    core-exited) alive && return 0; recovery_reason=核心异常退出;;
+    tun-missing) recovery_reason=网卡丢失;;
+    disabled) recovery_reason=已禁用;;
+    *) return 1;;
+  esac
+  if [ -n "$3" ] && [ "$2" != disabled ] && [ -s running ] && recovery_allowed; then retry=yes; fi
+  echo "$(date) reap pid=$1 reason=$2" >>"$L/boot.log"
+  finish
+  [ "$retry" = yes ] || return 0
+  if ! recovery_window; then recovery_record 已停止重试; return 0; fi
+  delay=3; [ "$first" = 0 ] || delay=15
+  printf "%s %s %s %s\n" "$3" "$delay" "$mode" "$recovery_reason" > recovery.pending || return 1
+  recovery_record 等待恢复
+}
+recover_core() {
+  [ -s recovery.pending ] && read -r pending_id delay prior_mode recovery_reason < recovery.pending &&
+    [ -n "$1" ] && [ "$pending_id" = "$1" ] || return 0
+  rm -f recovery.pending || return 1
+  if ! recovery_allowed || [ -e pid ] || [ -e running ] || [ "$mode" != "$prior_mode" ]; then
+    recovery_record 已取消; return 0
+  fi
+  if ! recovery_window; then recovery_record 已停止重试; return 0; fi
+  printf "%s %s %s\n" "$boot_id" "$clock" "$first" > recovery.window.new &&
+    mv -f recovery.window.new recovery.window || return 1
+  if (trap - EXIT; start); then recovery_record 恢复成功
+  else recovery_record 恢复失败; fi
+}
+wait_recovery() {
+  [ -s recovery.pending ] && read -r pending_id delay rest < recovery.pending &&
+    [ "$pending_id" = "$1" ] || return 0
+  case "$delay" in 3|15) sleep "$delay" || return 1;; *) return 1;; esac
+  attempts=0
+  while [ -s recovery.pending ]; do
+    /system/bin/sh "$M/ctl.sh" recover "$1" && return 0
+    attempts=$((attempts+1)); [ "$attempts" -lt 30 ] || return 1
+    sleep 1
+  done
+}
+
 watch_core() {
+  watch_id=${CONCORD_WATCH_ID:-}
   reason=core-exited; misses=0
   while alive && [ "$pid" = "$2" ]; do
     sleep 5
@@ -153,10 +219,13 @@ watch_core() {
     if [ "$mode" = tun ] && [ ! -e /sys/class/net/ccord0 ]; then
       misses=$((misses+1)); [ "$misses" -lt 3 ] || { reason=tun-missing; break; }
     else misses=0; fi
+    dns_tick || :
   done
   tries=0
   while [ "$(cat pid 2>/dev/null)" = "$2" ]; do
-    /system/bin/sh "$M/ctl.sh" reap "$2" "$reason" && exit 0
+    if /system/bin/sh "$M/ctl.sh" reap "$2" "$reason" "$watch_id"; then
+      wait_recovery "$watch_id"; exit $?
+    fi
     tries=$((tries+1)); [ "$tries" -lt 100 ] || fail "reap timeout $2"
     sleep 1
   done

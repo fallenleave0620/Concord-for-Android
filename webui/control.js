@@ -13,7 +13,7 @@ let serial=0,mode="",online=false,kind="all",only=false,busy=false,saved="",grou
 const $=id=>document.getElementById(id)
 let paused=false, libraryReady=false
 const labelMode={tun:"TUN",tproxy:"TProxy",redir:"Redir",mixed:"Mixed"}
-let ipv6=null,dnsShare=null,autostart=null
+let ipv6=null,dnsShare=null,autostart=null,recovery=null
 const stack=()=>ipv6===null?"IP 版本未知":ipv6?"双栈":"仅 IPv4"
 const hints={get tun(){return `推荐 · ${stack()} TCP / UDP，使用虚拟网卡`},get tproxy(){return `${stack()} TCP / UDP，可提前绕过国内 IP，需要内核支持`},redir:"仅代理 IPv4 TCP，不接管 UDP 和 IPv6",mixed:"不自动接管，在应用中手动设置 HTTP / SOCKS5 127.0.0.1:7890"}
 function duration(sec){
@@ -54,7 +54,7 @@ const dropKeys=["DropPolicy","DropProxy","DropFilter","DropFallback"]
 const dnsKeys=["Mode","Respect","Servers","Defaults","Fallback","Direct","Range"]
 const enc=o=>btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),n=>String.fromCharCode(n)).join(""))
 function warnDNS(){
- const fake=library.fake
+ const fake=online?startupDNS==="fake-ip":library.fake
  $("warnDNS").hidden=!(mode==="tproxy"&&fake&&(cnSaved[0]==="1"||(ipv6&&cnSaved[1]==="1")))
 }
 function cards(){
@@ -143,7 +143,7 @@ $("saveSub").onclick=()=>{
  for(const k of dropKeys)o[k]=!$(k).checked
  subOp("save",o)
 }
-let page="home", cnSaved=""
+let page="home", cnSaved="", startupDNS=""
 const tabs=[...document.querySelectorAll("[data-go]")]
 const flags=()=>Number($("cn4").checked).toString()+(ipv6?Number($("cn6").checked):cnSaved[1]||"0")
 let appEpoch=0, appReady=false, appPending=false, labelsDirty=false
@@ -212,18 +212,21 @@ function toggleSetting(id,current,action){
   $(id).checked=current===true
   if(next!==current)return act(action,next)
 }
-$("autostart").onchange=async()=>{
-  const box=$("autostart"),next=box.checked
-  box.checked=autostart===true
-  if(busy||autostart===null||next===autostart)return
-  busy=true;buttons();$("autostartState").textContent="正在保存…"
+async function saveServiceSwitch(id,current){
+  const box=$(id),next=box.checked
+  box.checked=current===true
+  if(busy||current===null||next===current)return
+  busy=true;buttons();$(id+"State").textContent="正在保存…"
   try{
-    await run(ctl+"autostart-set "+String(next))
-    autostart=readSetting("autostart",String(next))
+    await run(ctl+id+"-set "+String(next))
+    const value=readSetting(id,String(next))
+    if(id==="recovery")recovery=value;else autostart=value
   }catch{
-    $("autostartState").textContent="保存失败，请刷新后重试"
+    $(id+"State").textContent="保存失败，请刷新后重试"
   }finally{busy=false;buttons()}
 }
+$("autostart").onchange=()=>saveServiceSwitch("autostart",autostart)
+$("recovery").onchange=()=>saveServiceSwitch("recovery",recovery)
 $("ipv6").onchange=()=>toggleSetting("ipv6",ipv6,"ipv6-set")
 $("dnsShare").onchange=()=>toggleSetting("dnsShare",dnsShare,"dns-share-set")
 function clearRuntime(){
@@ -273,6 +276,7 @@ function buttons(){
   })
   $("syncAll").disabled=$("updateAll").disabled=$("addSub").disabled=$("saveSub").disabled=busy||!libraryReady
   $("autostart").disabled=busy||autostart===null
+  $("recovery").disabled=busy||recovery===null
   $("ipv6").disabled=busy||!mode||online||paused||ipv6===null
   $("dnsShare").disabled=busy||!mode||online||paused||dnsShare===null
   $("cn4").disabled=busy||paused||!readyCN
@@ -675,6 +679,7 @@ async function tool(action,id){
         await refresh();await versions()
         message="已恢复。请检查配置，再启动服务。";break
       case "check":await run(ctl+"check");message="配置校验通过，未重启服务";break
+      case "smoke-check":showPage("more");report("接管自检",await run(ctl+"smoke-check"));break
       case "diagnose":showPage("more");report("本机诊断",await run(ctl+"diagnose"));break
       case "log":{
         const type=$("logType").value
@@ -688,7 +693,7 @@ async function tool(action,id){
     $("note").textContent=message
   }catch(e){
     $("note").textContent=action==="log"?"日志读取失败，请重试。":action==="check"?"校验失败，请检查配置或查看配置校验日志。":e.message
-    if(action==="log"||action==="diagnose")$("results").hidden=true
+    if(action==="log"||action==="diagnose"||action==="smoke-check")$("results").hidden=true
   }finally{busy=false;buttons()}
 }
 for(const b of document.querySelectorAll("[data-tool]"))b.onclick=()=>tool(b.dataset.tool)
@@ -700,12 +705,14 @@ $("logs").ontoggle=()=>{
 function readSetting(id,setting){
   const value=setting==="true"?true:setting==="false"?false:null
   $(id).checked=value===true
-  $(id+"State").textContent=value===null?"读取失败，请刷新后重试":(value?"已开启":"已关闭")+(id==="autostart"?" · 下次开机生效":online?" · 请先停止核心再修改":" · 切换即保存，下次启动生效")
+  $(id+"State").textContent=value===null?"读取失败，请刷新后重试":(value?"已开启":"已关闭")+(id==="autostart"?" · 下次开机生效":id==="recovery"?"":online?" · 请先停止核心再修改":" · 切换即保存，下次启动生效")
   return value
 }
 async function refresh(){
   clearRuntime()
-  mode="";online=false;cnSaved="";ipv6=dnsShare=autostart=null
+  mode="";online=false;cnSaved="";ipv6=dnsShare=autostart=recovery=null
+  $("recoveryState").textContent="状态未知"
+  $("recoveryRecord").textContent=""
   $("autostartState").textContent="状态未知"
   $("netInfo").textContent="点击刷新查看本机检测结果"
   $("dnsShareState").textContent="状态未知"
@@ -714,11 +721,19 @@ async function refresh(){
   mode=current;online=status==="Online";paused=online&&mark==="Paused"
   appEpoch++;appReady=appPending=false;saved="";chosen.clear();groups=[];matches=[]
   $("list").replaceChildren();$("appEditor").hidden=$("appLoading").hidden=true
+  const dnsTask=online?run(ctl+"dns-mode").catch(()=>"unknown"):""
+  const recoveryTask=run(ctl+"recovery-get").catch(()=>"")
   const summaryTask=run(ctl+"network-summary").catch(()=>"")
   const libraryTask=run(ctl+"sub-list").catch(()=>"")
   const statsTask=online?run(ctl+"metrics").catch(()=>"-1 -1"):null
   const [v6,share,policy,count,boot]=(await summaryTask).split(/\s+/)
+  startupDNS=await dnsTask
+  const dnsLabel=new Map([["fake-ip","Fake-IP（虚拟 IP）"],["redir-host","Redir-Host（真实 IP）"],["off","未启用"],["default","核心默认"]])
+  $("dnsMode").textContent=online?"启动 DNS："+(dnsLabel.get(startupDNS)||"未知")+(paused?" · 已暂停接管":""):"未启动，暂无运行模式"
   autostart=readSetting("autostart",boot)
+  const [enabled,record]=(await recoveryTask).split(/\r?\n/)
+  recovery=readSetting("recovery",enabled)
+  $("recoveryRecord").textContent=recovery===null?"":record?"最近恢复记录："+record:"暂无恢复记录"
   ipv6=readSetting("ipv6",v6);dnsShare=readSetting("dnsShare",share)
   $("policyText").textContent=["allow","deny","all"].includes(policy)?(policy==="all"?"全部应用 ›":(policy==="deny"?"黑名单":"白名单")+" · "+count+" 包 ›"):"读取失败"
   $("save").textContent=online?"保存并重启服务":"保存 · 下次启动生效"

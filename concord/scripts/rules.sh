@@ -1,5 +1,7 @@
 stage_file() {
-  [ -s "$1" ] && cp "$1" "$2.new" && mv -f "$2.new" "$2"
+  [ -s "$1" ] && [ ! -L "$2" ] && [ ! -L "$2.new" ] || return 1
+  if [ -f "$2" ] && cmp -s "$1" "$2" 2>/dev/null; then return 0; fi
+  cp "$1" "$2.new" && mv -f "$2.new" "$2"
 }
 # A missing override uses the bundled file. Reject empty, non-regular or
 # linked overrides rather than silently switching policy or following links.

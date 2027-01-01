@@ -31,14 +31,19 @@ diag_watch() {
   return 1
 }
 
-# listening() stages a sockets file. Instead feed owned inodes directly to awk.
+# Check all ports against the same process-owned socket snapshot.
 diag_ports() {
+  expect6=0
+  if [ "${1:-}" = startup ]; then
+    ipv6_enabled && expect6=1
+  else
+    has_ipv6_hooks && expect6=1
+  fi
   set -- - /proc/net/tcp /proc/net/udp
   for path in /proc/net/tcp6 /proc/net/udp6; do
     [ ! -r "$path" ] || set -- "$@" "$path"
   done
-  expect6=0; has_ipv6_hooks && expect6=1
-  for fd in /proc/"$pid"/fd/*; do readlink "$fd" || :; done |
+  for fd in /proc/"$pid"/fd/*; do readlink "$fd" 2>/dev/null || :; done |
     kawk -v mode="$mode" -v dual="$expect6" '
       FILENAME=="-" {if (sub(/^socket:\[/, "") && sub(/\]$/, "")) own[$0]=1; next}
       $10 in own {
@@ -55,6 +60,7 @@ diag_ports() {
         if (tcp["1ED2"]) print "本地代理：7890 正在监听"
         else print "本地代理：未检测到 7890 监听"
         if (!tcp["2382"] || !tcp["1ED2"]) exit 1 # 9090, 7890
+        if ((mode=="tun" || mode=="tproxy") && !(tcp["041D"] && udp["041D"])) exit 1
         if (mode=="redir" && !tcp["1ED4"]) exit 1
         if (mode=="tproxy" && !(tcp["1ED5"] && udp["1ED5"] && (!dual || (tcp["1ED6"] && udp["1ED6"])))) exit 1
       }
@@ -139,6 +145,51 @@ diagnose() (
   if diag_file "$ROOT/settings.yaml" && diag_file "$ROOT/config.yaml"; then echo "配置：文件可读（未校验语法）"
   else echo "配置：文件缺失、为空或不可读"; fi
   if diag_rules; then echo "规则：所需文件可读"; else echo "规则：文件或来源异常"; fi
+)
+
+smoke_check() (
+  exec 2>/dev/null
+  echo "本机自检 · 不测试外网或节点可达性"
+  if [ -d lock ]; then echo "控制锁存在，请稍后重试；持续存在请检查残留锁"; return 0; fi
+  for item in subs.pending subs.old subs.next apps.old apps.next ranges.next cn.tmp; do
+    [ ! -e "$item" ] || echo "发现临时状态：$item（未删除）"
+  done
+  if ! diag_alive; then
+    echo "核心未运行或身份无法确认"
+    for item in pid running paused own4 own6 ownredir tp4.out tp6.out dns.ipt dns.dns6; do
+      [ ! -e "$item" ] || echo "待核查残留：$item"
+    done
+    return 0
+  fi
+  initial=$pid
+  read -r mode < running || { echo "运行标记缺失"; return 0; }
+  case "$mode" in tun|tproxy|redir|mixed) :;; *) echo "运行模式异常"; return 0;; esac
+  label=内置; [ "$B" = "$M/internal/bin/concord" ] || label=${core_tag:-未知}
+  echo "核心：$label · $mode · PID $pid"
+  problems=0
+  check_item() {
+    title=$1; shift
+    if "$@"; then echo "[通过] $title"; else echo "[异常或无法读取] $title"; problems=$((problems+1)); fi
+  }
+  check_item 守护进程 diag_watch
+  check_item 核心监听 diag_ports
+  check_item 规则数据 diag_rules
+  if [ "$mode" = tun ]; then check_item 虚拟网卡 test -e /sys/class/net/ccord0; fi
+  if [ -e paused ] || [ "$mode" = mixed ]; then
+    echo "[跳过] 已暂停或手动代理，不检查自动接管"
+  else
+    check_item 接管路由 diag_routes
+    check_item UID范围 test -s uid.ranges
+    if [ "$mode" != redir ]; then
+      for proto in tcp udp; do
+        check_item "DNS IPv4 $proto" dns_hook ipt -C "$proto"
+        if [ -e dns.dns6 ]; then check_item "DNS IPv6 回退 $proto" dns_hook dns6 -C "$proto"; fi
+      done
+    fi
+  fi
+  if ! diag_alive || [ "$initial" != "$pid" ] || [ -d lock ]; then echo "服务状态变化，请重试"; return 0; fi
+  echo "异常或无法确认：$problems 项"
+  return 0
 )
 
 safe_log() (

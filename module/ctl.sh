@@ -8,7 +8,10 @@ ROOT=$D
 R=$ROOT/runtime
 H=$ROOT/cache
 L=$ROOT/logs
-mkdir -p "$R" "$H" "$L" "$ROOT/rules" || exit 1
+case "${1:-}" in
+  smoke-check|dns-mode|recovery-get) [ -d "$R" ] || exit 1;;
+  *) mkdir -p "$R" "$H" "$L" "$ROOT/rules" || exit 1;;
+esac
 D=$R
 cd "$D" || exit 1
 fail() { echo "Concord: $*" >&2; exit 1; }
@@ -31,6 +34,17 @@ select_core "$active_mode"
 
 # Diagnostics must work even when migration or snapshot export failed.
 case "${1:-}" in
+  recovery-get)
+    if [ -e "$ROOT/recovery-off" ]; then echo false; else echo true; fi
+    if [ -f recovery.last ] && [ ! -L recovery.last ]; then head -n 1 recovery.last; fi
+    exit 0;;
+  smoke-check) mode=$active_mode; smoke_check; exit $?;;
+  dns-mode)
+    diag_alive && [ -s running ] && [ ! -d lock ] || exit 1
+    before=$pid
+    answer=$("$M/internal/bin/subctl" dns-mode) || exit 1
+    diag_alive && [ "$before" = "$pid" ] && [ ! -d lock ] || exit 1
+    echo "$answer"; exit 0;;
   core-status) core_status;;
   core-check) core_check;;
   pressure) . "$M/internal/scripts/pressure.sh" || exit 1; pressure; exit $?;;
@@ -150,7 +164,24 @@ case "$1" in
   start) start;;
   pause|resume) toggle_proxy "$1";;
   stop) finish; service_event stopped; echo Stopped;;
-  reap) if [ "$(cat pid 2>/dev/null)" = "$2" ]; then echo "$(date) reap pid=$2 reason=$3" >>"$L/boot.log"; finish; fi;;
+  recovery-set)
+    [ "$#" = 2 ] || fail "需要 true 或 false"
+    case "$2" in
+      true) rm -f "$ROOT/recovery-off" || fail "无法开启异常恢复";;
+      false) touch "$ROOT/recovery-off" || fail "无法关闭异常恢复"
+        if [ -s recovery.pending ] && read -r _id _delay _mode recovery_reason < recovery.pending; then
+          recovery_record 已取消
+        fi
+        rm -f recovery.pending || fail "取消恢复失败";;
+      *) fail "选项无效";;
+    esac;;
+  dns-refresh)
+    [ "$#" = 2 ] && alive && [ "$pid" = "$2" ] && [ ! -e paused ] &&
+      [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ] && [ ! -e "$M/update" ] &&
+      read -r active < running && [ "$mode" = "$active" ] || exit 0
+    case "$active" in tun|tproxy) dns_refresh || exit 1;; esac;;
+  reap) reap_core "$2" "$3" "${4:-}";;
+  recover) recover_core "$2";;
   dns-share-set)
     [ "$#" -eq 2 ] || fail "缺少 DNS 共享选项"
     case "$2" in true|false) :;; *) fail "选项无效";; esac

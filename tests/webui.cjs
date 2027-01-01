@@ -22,7 +22,7 @@ const document={getElementById:$,createElement:element,createDocumentFragment:()
 }}
 const window={scrollTo(){},addEventListener(){}}
 let runtime="offline",status="Offline · tun",items={},autoBoot="true",ipv6="false",share="false",net="ipset：未知\nDNS：<未检测>",fail=""
-let installed=""
+let installed="",recoveryMode="true",record=""
 const tag="android-arm64-v0.1.1+3-root-tun.1",sha256="a".repeat(64),release={tag,sha256,size:123456}
 const ksu=window.ksu={exec(cmd,options,cb){
   const op=cmd.split("ctl.sh ")[1];calls.push(op)
@@ -32,7 +32,8 @@ const ksu=window.ksu={exec(cmd,options,cb){
   if(op.startsWith("autostart-set "))autoBoot=op.split(" ")[1]
   if(op===`core-install ${tag} ${sha256}`)installed=tag
   if(op==="core-reset")installed=""
-  const output={status,"runtime-config":runtime,"network-summary":`${ipv6} ${share} deny 1 ${autoBoot}`,"dns-share-get":share,"net-info":net,"ipv6-get":ipv6,"cn-info":"01\n4000\n1200\n2026-12-31",
+  if(op.startsWith("recovery-set "))recoveryMode=op.split(" ")[1]
+  const output={status,"recovery-get":recoveryMode+"\n"+record,"dns-mode":"redir-host","smoke-check":"自检完成","runtime-config":runtime,"network-summary":`${ipv6} ${share} deny 1 ${autoBoot}`,"dns-share-get":share,"net-info":net,"ipv6-get":ipv6,"cn-info":"01\n4000\n1200\n2026-12-31",
     "core-check":JSON.stringify({installed,tun:installed===tag,...release}),"core-status":JSON.stringify({installed}),
     "tune-get":JSON.stringify({mode:"inherit",limit:0,margin:0,interval:300,tolerance:0}),
     pressure:JSON.stringify({rss:2048,peak:-1,available:4096,uptime:100,armed:3,gentle:2,active:0,eased:1,events:["压力缓解"]}),"sub-list":JSON.stringify({items,active:"1",fake:true}),metrics:"3720 2048",
@@ -51,6 +52,15 @@ async function test(){
   await toggleBoot(false);assert(!$("autostart").checked)
   fail="autostart-set true";await toggleBoot(true);assert(!$("autostart").checked);fail=""
   assert.match($("autostartState").textContent,/失败/)
+  const toggleRecovery=async checked=>{$("recovery").checked=checked;await $("recovery").onchange()}
+  assert(!$("recovery").disabled&&$("recovery").checked)
+  assert.match($("recoveryRecord").textContent,/暂无恢复记录/)
+  await toggleRecovery(false);assert(!$("recovery").checked);assert.equal(recoveryMode,"false")
+  fail="recovery-set true";await toggleRecovery(true);assert(!$("recovery").checked);fail=""
+  assert.match($("recoveryState").textContent,/失败/)
+  fail="recovery-get";await $("refresh").onclick();assert($("recovery").disabled);fail=""
+  record="12:34 核心异常退出，已恢复";await $("refresh").onclick()
+  assert.equal($("recoveryRecord").textContent,"最近恢复记录："+record)
   const toggleShare=async checked=>{$("dnsShare").checked=checked;await $("dnsShare").onchange()}
   const writesShare=()=>calls.filter(op=>op.startsWith("dns-share-set"))
   assert(!$("dnsShare").checked&&!$("dnsShare").disabled)
@@ -123,7 +133,10 @@ async function test(){
   assert.deepEqual(JSON.parse(atob(saves()[0].slice(9))),{mode:"active",limit:256,margin:0,interval:300,tolerance:0})
   await $("pressureRead").onclick();assert.equal($("memRss").textContent,"2 MiB");assert.equal($("memPeak").textContent,"—")
   assert.match($("pressureCounts").textContent,/温和保护：2 次/);assert.equal($("pressureEvents").textContent,"压力缓解")
-  status="Online · tun · PID 42 · Paused"
+  status="Online · tproxy · PID 42";ipv6="true";await $("refresh").onclick()
+  assert.match($("dnsMode").textContent,/Redir-Host/);assert($("warnDNS").hidden)
+  await vm.runInContext('tool("smoke-check")',context);assert.equal($("report").textContent,"自检完成")
+  ipv6="false";status="Online · tun · PID 42 · Paused"
   items={1:{host:"example.org",updated:"2026-12-30T00:00:00Z",settings:{Name:"示例"},count:5,usage:{used:0,total:100}}}
   await $("refresh").onclick();assert.equal($("pause").textContent,"恢复代理");assert.equal($("memory").textContent,"2 MiB")
   installed="android-arm64-v0.1.1+3";await $("coreCheck").onclick();assert.match($("coreCurrent").textContent,/当前使用内置核心/)
@@ -137,6 +150,7 @@ async function test(){
   assert.match($("summary").textContent,/5 个静态节点/);assert($("cards").children[0].children.some(x=>x.tag==="progress"))
   status="Online · tun · PID 42";await $("pause").onclick();assert(calls.includes("resume"))
   assert($("tuneSave").disabled);await $("tuneSave").onclick();assert.equal(saves().length,1)
+  assert(!$("recovery").disabled);await toggleRecovery(true);assert.equal(recoveryMode,"true")
   assert(!$("autostart").disabled);await toggleBoot(false);assert.equal(autoBoot,"false")
   assert.match($("routeInfo").textContent,/仅 IPv4/);assert($("ipv6").disabled);await toggle6(true);assert.equal(writes6().length,2)
   assert($("dnsShare").disabled);await toggleShare(true);assert.equal(writesShare().length,3)
