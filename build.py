@@ -80,12 +80,16 @@ with tempfile.TemporaryDirectory() as tmp:
     go_license = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()) / "LICENSE"
     files["META-INF/licenses/Go-LICENSE"] = (go_license if go_license.is_file() else Path("/usr/share/licenses/go/LICENSE")).read_bytes()
 import ipaddress, datetime
+resources = {}
 for family, source_name in [(4, "china.txt"), (6, "china6.txt")]:
-    raw = fetch("https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/" + source_name)
+    url = "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/" + source_name
+    raw = fetch(url)
     nets = [ipaddress.ip_network(s) for s in raw.decode("ascii").splitlines()]
     require((1000 if family == 4 else 300) <= len(nets) <= 20000 and len(set(nets)) == len(nets), "bad list size")
     require(all(n.version == family and n.prefixlen >= (8 if family == 4 else 16) for n in nets), "bad prefix")
     files[f"internal/rules/ipv{family}-cn-ip"] = ("\n".join(map(str, nets)) + "\n").encode()
+    path = f"internal/rules/ipv{family}-cn-ip"
+    resources[path] = {"url": url, "source_sha256": digest(raw), "sha256": digest(files[path])}
     print(f"IPv{family}: {len(nets)}")
 # Verify offline GeoSite and MMDB assets.
 geo_base = "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/"
@@ -99,7 +103,9 @@ for remote, local in [("geosite.dat", "GeoSite.dat"), ("geoip.metadb", "geoip.me
     else:
         require(b"\xab\xcd\xefMaxMind.com" in data[-131072:], "not an MMDB")
     files["internal/rules/" + local] = data
+    resources["internal/rules/" + local] = {"url": geo_base + remote, "sha256": digest(data)}
     print(local, len(data), digest(data))
+files["META-INF/rules.json"] = json.dumps(resources, sort_keys=True, indent=2).encode()
 files["internal/rules/stamp"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ\n").encode()
 props = dict(line.split("=", 1) for line in files["module.prop"].decode().splitlines())
 require(props["id"] == "concord_root" and props["version"].split()[0] == version

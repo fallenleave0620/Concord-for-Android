@@ -175,6 +175,10 @@ async function test(){
   await vm.runInContext('tool("diagnose")',context);$("filter").value="路由";$("filter").oninput();assert.equal($("report").textContent,"路由：已检测到")
   await vm.runInContext('tool("backups")',context);assert.equal($("versions").children.length,1)
   status="Online · mixed · PID 43";await $("refresh").onclick();assert($("pause").hidden&&$("appEditor").hidden)
+  items[2]={...items[1]};await $("refresh").onclick()
+  const start=calls.length
+  await $("updateAll").onclick()
+  assert.deepEqual(calls.slice(start).filter(op=>op.startsWith("sub-update")),["sub-update-all"])
   console.log("PASS: WebUI shared DNS, net-info, IPv6, onboarding, metrics, pause, subscription usage, app selection, diagnostics, backups, tuning and pressure")
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

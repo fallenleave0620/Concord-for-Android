@@ -58,6 +58,18 @@ change save "$(printf '{"ID":"%s","Name":"A","Override":true,"Servers":"8.8.8.8"
 sed -i s/10.0.0.1/10.0.0.2/ input
 change update "$req";render tun;grep -q 8.8.8.8 candidate.yaml
 change save "$(printf '{"ID":"%s","Name":"A"}' "$id")";render tun;grep -q 10.0.0.2 candidate.yaml
+change save '{"Name":"B","URL":"https://example.invalid/abc"}'
+alive(){ return 0; };finish(){ echo stop >>events; };start(){ echo start >>events; }
+sed -i s/HK01/HK03/ input
+sub_change update-all ""
+test "$(cat events)" = "$(printf 'stop\nstart')"
+jq -e '.Items | length == 2 and all(.[]; .Raw | contains("HK03"))' subs.json >/dev/null
+cp subs.json before; echo broken >input
+if (sub_change update-all "");then exit 11;fi
+cmp before subs.json; test "$(wc -l <events)" -eq 2
+alive(){ return 1; }
+second=$(jq -r ".Items|keys[1]" subs.json)
+change delete "$(printf '{"ID":"%s"}' "$second")"
 cp subs.json before;echo broken >input
 if (change update "$req");then exit 3;fi;cmp before subs.json
 alive(){ return 0; };finish(){ :; };start(){ cmp -s before subs.json; }

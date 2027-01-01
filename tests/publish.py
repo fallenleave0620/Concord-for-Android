@@ -19,6 +19,14 @@ class Gate(unittest.TestCase):
         self.old = {"version": "v0.0.0", "versionCode": code - 1}
         self.title = "release: module-" + self.new["version"]
 
+    def test_version_labels(self):
+        version = self.new["version"]
+        html = Path("webui/index.html").read_text(encoding="utf-8")
+        self.assertIn(f"模块 {version} · 内置核心", html)
+        self.assertIn(f"<footer>Concord for Android　·　{version}</footer>", html)
+        title = Path("module/README.md").read_text(encoding="utf-8").splitlines()[0]
+        self.assertTrue(title.startswith(f"# Concord for Android {version} ·"))
+
     def test_candidate(self):
         p.candidate(self.new, self.old, self.title)
         for change in ({"zipUrl": "https://example.invalid"}, {"versionCode": self.old["versionCode"]}, {"unexpected": True}):

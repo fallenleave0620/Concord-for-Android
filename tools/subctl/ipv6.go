@@ -46,6 +46,25 @@ func runSwitch(args []string, cmd, key string) error {
 	return d.writePatch(args[1], &patch)
 }
 
+// Decode the effective mapping so quoted keys and YAML merges obey the same rules.
+func validLocalProfile(profile []byte) bool {
+	var top map[string]yaml.Node
+	dec := yaml.NewDecoder(strings.NewReader(string(profile)))
+	if dec.Decode(&top) != nil || top == nil || dec.Decode(new(any)) != io.EOF {
+		return false
+	}
+	for key := range top {
+		switch key {
+		case "port", "mixed-port", "redir-port", "socks-port", "tproxy-port", "allow-lan", "bind-address", "secret", "tun", "listeners":
+			return false
+		}
+		if strings.HasPrefix(key, "external-controller") || strings.HasPrefix(key, "external-ui") {
+			return false
+		}
+	}
+	return true
+}
+
 func stockProfile(s string) bool {
 	for _, base := range []string{defaultsYAML, strings.ReplaceAll(defaultsYAML, "ipv6: false", "ipv6: true")} {
 		if s == base || s == strings.Replace(base, "Concord for Android", "Concord Root", 1) {

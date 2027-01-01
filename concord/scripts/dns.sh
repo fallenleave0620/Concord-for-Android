@@ -65,6 +65,10 @@ dns_install() (
 
 net_info() (
   exec 2>/dev/null
+  if command -v curl >/dev/null 2>&1; then
+    if curl -q --version | grep -i "^Protocols:.* https\( \|$\)" >/dev/null; then echo "curl：支持 HTTPS"
+    else echo "curl：未确认 HTTPS 支持"; fi
+  else echo "curl：未找到，无法下载订阅、核心和国内 IP 列表"; fi
   mode=unknown; if [ -f running ]; then read -r mode <running || :; fi
   if diag_alive; then diag_ports | grep "^DNS：" || :; else echo "核心 DNS：服务未运行"; fi
   if [ -f paused ]; then echo "DNS 接管：已暂停"

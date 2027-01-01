@@ -117,9 +117,9 @@ async function subOp(op,data){
  busy=true;buttons();$("note").textContent="正在校验订阅…"
  try{
    if(op==="all"){
-    let count=0,failed=[]
-    for(const [ID,item] of Object.entries(library.items)){try{await run(ctl+"sub-update "+enc({ID}));count++}catch{failed.push(item.settings.Name)}}
-    $("note").textContent=`已更新 ${count} 个`+(failed.length?"，失败："+failed.join("、"):"")
+    $("note").textContent="正在更新全部订阅，全部通过后统一应用…"
+    await run(ctl+"sub-update-all",660000)
+    $("note").textContent="已更新全部订阅"
    }else{
     await run(ctl+"sub-"+op+" "+enc(data));$("note").textContent=op==="select"?"已更新 DNS 主来源，全部节点仍可用":"已保存变更"
    }

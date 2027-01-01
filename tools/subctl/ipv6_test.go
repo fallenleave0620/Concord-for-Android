@@ -7,6 +7,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestLocalProfileOwnership(t *testing.T) {
+	for _, raw := range []string{`"secret": value`, `  tun: {enable: true}`, `{"mixed-port": 7891}`, "base: &base {external-controller: localhost}\n<<: *base", "mode: rule\nmode: global", "mode: rule\n---\nport: 1234"} {
+		if validLocalProfile([]byte(raw)) {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+	for _, raw := range []string{defaultsYAML, "defaults: &dns {listen: localhost}\ndns: *dns", "proxies: [{name: test, port: 443}]"} {
+		if !validLocalProfile([]byte(raw)) {
+			t.Errorf("rejected %q", raw)
+		}
+	}
+}
+
 func TestIPv6Override(t *testing.T) {
 	for _, body := range []string{defaultsYAML, "ipv6: true\ndns: {ipv6: true, nameserver: [10.0.0.1]}", "other: &local {ipv6: true, nameserver: [10.0.0.1]}\ndns: *local", "mode: rule"} {
 		for _, enabled := range []bool{false, true} {

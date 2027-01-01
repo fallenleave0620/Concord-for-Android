@@ -117,6 +117,7 @@ func main() {
 		} else {
 			profile, err := os.ReadFile("profile.yaml")
 			need(err == nil, "无法读取本地配置")
+			need(validLocalProfile(profile), "本地配置无效，或包含模块管理的监听、控制或 TUN 字段")
 			if mode == "tproxy" && stockProfile(string(profile)) {
 				body = encodeProfile(routingDefaults(mode))
 			} else {
@@ -138,6 +139,18 @@ func main() {
 			items[id] = listItem(p)
 		}
 		output(map[string]any{"fake": db.Active != "" && items[db.Active]["fake"] == true, "active": db.Active, "items": items})
+		return
+	}
+	if op == "update-all" {
+		need(len(db.Items) > 0, "没有可更新的订阅")
+		// Stage nothing until every source succeeds. The caller validates the combined profile once.
+		for _, id := range keys(db.Items) {
+			p := db.Items[id]
+			p.Raw, p.Usage = fetch(p.URL, p.UserAgent)
+			p.Updated = time.Now().UTC().Format(time.RFC3339)
+			db.Items[id] = p
+		}
+		stageSubscriptions(db)
 		return
 	}
 	need(len(os.Args) == 3, "缺少参数")
@@ -193,6 +206,10 @@ func main() {
 		need(false, "未知操作")
 	}
 	db.primary()
+	stageSubscriptions(db)
+}
+
+func stageSubscriptions(db DB) {
 	write("subs.next", db)
 	write("subs.pending", db)
 	fmt.Println("restart")

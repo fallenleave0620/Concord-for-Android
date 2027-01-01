@@ -100,7 +100,7 @@ unlock() {
   result=$?
   [ "${1:-}" != failed ] || result=1
   if [ "$result" = 0 ]; then
-    case "${1:-}" in mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set)
+    case "${1:-}" in mode|apps|sub-save|sub-update|sub-update-all|sub-select|sub-delete|cn-update|cn-set)
       "$M/internal/bin/subctl" state-save "$ROOT" "$R" || { echo "YAML save failed" >&2; result=1; };;
     esac
   fi
@@ -115,11 +115,11 @@ trap 'exit 1' HUP INT TERM
 # Settings changes may restart the core and silently re-enable interception.
 if [ -f paused ] && alive; then
   case "$1" in
-    restart|mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set|hot-upgrade)
+    restart|mode|apps|sub-save|sub-update|sub-update-all|sub-select|sub-delete|cn-update|cn-set|hot-upgrade)
       fail "已暂停接管，请先恢复或停止服务";;
   esac
 fi
-case "$1" in core-install|start|restart|mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set)
+case "$1" in core-install|start|restart|mode|apps|sub-save|sub-update|sub-update-all|sub-select|sub-delete|cn-update|cn-set)
   "$M/internal/bin/subctl" state-export "$ROOT" "$R" || exit 1
   read -r mode < mode || exit 1
   select_core "$mode";;
@@ -143,6 +143,7 @@ case "$1" in
     "$M/internal/bin/subctl" autostart-set "$ROOT" "$2" || fail "无法保存开机自启设置";;
   core-install|core-reset) core_change "$@";;
   hot-upgrade) hot_upgrade "${2:-}";;
+  sub-update-all) sub_change update-all "";;
   sub-save|sub-update|sub-select|sub-delete) sub_change "${1#sub-}" "$2";;
   cn-update|cn-set) cn_change "$@";;
   apps) apps_change "$@";;
