@@ -22,4 +22,5 @@
 - 模块内置核心和独立更新使用本仓库的 Android arm64 正式版，核对 SHA-256、架构和 Root TUN 标记。保留上游许可与第三方声明。
 - `release.json` 是候选清单，`update.json` 是在线清单。正常发版由工作流验证公开附件后更新在线清单。模块使用预发布，不占用核心 Latest。
 - 普通提交不得使用 `release: module-vX.Y.Z` 标题。仅在明确要求跳过工作流的文档提交中使用 `[skip ci]`，不要修改 CI 权限来跳过检查。
-- 提交前检查差异和敏感信息。保留真实提交者，按实际参与情况用 `Co-authored-by` 标注协作者；AI 辅助贡献在 [Contributors](README.md#contributors) 中说明。
+- 提交前检查差异和敏感信息。使用真实提交者的 GitHub 关联邮箱或个人 noreply 邮箱，仅在本仓库配置。
+- 按实际参与情况填写 `Co-authored-by`，不使用占位邮箱或冒用官方 Bot 身份。ChatGPT、Gemini 等 AI 工具的辅助贡献在 [Contributors](README.md#contributors) 中说明，图标不代表官方参与。

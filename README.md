@@ -48,9 +48,10 @@ TUN、TProxy、Redir 和 Mixed 均支持带 Root TUN 补丁的更新核心。已
 
 ## Contributors
 
-- [fallenleave0620](https://github.com/fallenleave0620) · 项目维护与真机验证
-- ChatGPT（OpenAI）· AI 辅助开发、测试与文档
-- Gemini（Google）· AI 辅助开发、测试与文档
+| <img src="https://avatars.githubusercontent.com/u/61518101?s=144" alt="fallenleave0620" width="72"> | <img src="https://avatars.githubusercontent.com/in/1144995?s=144" alt="ChatGPT Codex Connector" width="72"> | <img src="https://avatars.githubusercontent.com/in/956858?s=144" alt="Gemini Code Assist" width="72"> |
+| :---: | :---: | :---: |
+| [**fallenleave0620**](https://github.com/fallenleave0620) | [**ChatGPT**](https://chatgpt.com/) | [**Gemini**](https://gemini.google.com/) |
+| 项目维护与真机验证 | AI 辅助开发、测试与文档 | AI 辅助开发、测试与文档 |
 
 参与开发前请阅读 [项目协作约束](AGENT.md) 与 [维护手册](MAINTENANCE.md)。
 
