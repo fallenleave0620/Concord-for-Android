@@ -1,7 +1,6 @@
 name: Concord Android arm64
 on:
-  schedule:
-    - cron: '23 */6 * * *'
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]
@@ -17,9 +16,10 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'fallenleave0620/concord' && github.ref == 'refs/heads/main'
+    if: github.repository == 'fallenleave0620/Concord-for-Android' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/magisk-module')
     runs-on: ubuntu-24.04
     outputs:
+      source: ${{ steps.latest.outputs.source }}
       tag: ${{ steps.latest.outputs.tag }}
       release: ${{ steps.latest.outputs.release }}
       sha: ${{ steps.latest.outputs.sha }}
@@ -29,6 +29,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          source_sha=$GITHUB_SHA
+          if [[ $GITHUB_REF == refs/heads/magisk-module ]]; then
+            source_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          fi
+          [[ $source_sha =~ ^[a-f0-9]{40}$ ]]
+          echo "source=$source_sha" >> "$GITHUB_OUTPUT"
           upstream=concord-net/concord
           tag=$(gh api "repos/$upstream/releases/latest" --jq 'select(.draft == false and .prerelease == false) | .tag_name')
           [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+.-][0-9A-Za-z.-]+)?$ ]]
@@ -54,6 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          ref: ${{ needs.check.outputs.source }}
           sparse-checkout: .github/actions
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -85,6 +92,7 @@ jobs:
       - working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.check.outputs.source }}
           RELEASE: ${{ needs.check.outputs.release }}
           TAG: ${{ needs.check.outputs.tag }}
           SHA: ${{ needs.check.outputs.sha }}
@@ -92,6 +100,6 @@ jobs:
           set -euo pipefail
           sha256sum concord-android-arm64 | cmp - concord-android-arm64.sha256
           gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "Concord $TAG · Android arm64" \
+            --target "$SOURCE_SHA" --title "Concord $TAG · Android arm64" \
             --notes "Android API 24+ standalone executable. Optional Root TUN (CONCORD_ROOT_TUN=1, ccord0); disabled by default. Source: https://github.com/concord-net/concord/tree/$SHA" \
             concord-android-arm64 concord-android-arm64.sha256
