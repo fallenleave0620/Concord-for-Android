@@ -18,6 +18,13 @@ Concord for Android（原 Concord Root）是面向 Android arm64 的 KernelSU / 
 
 `/data/adb/concord-root/` 下，`settings.yaml` 管接管模式和应用名单，`config.yaml` 管无订阅时的 Clash 分流。请勿分享包含密钥、节点或订阅的文件。
 
+## 更新模块还是更新核心？
+
+- **更新管理页、脚本或内置核心**：在 KernelSU 中检查模块更新，或从本仓库的 `module-v…` 预发布下载模块 ZIP，原地覆盖安装。不要把 GitHub Latest 中的命令行程序当作模块刷入。
+- **只更新代理核心**：在「更多 → Concord 核心」检查本仓库自行编译的 [Android arm64 正式版](https://github.com/fallenleave0620/concord/releases/latest)。检查时可以保持运行；安装或恢复内置核心前必须停止服务，暂停接管不算停服。
+
+TUN、TProxy、Redir 和 Mixed 均支持带 Root TUN 补丁的更新核心。已有独立核心会在同代模块升级后保留。详见[更新与回退](module/README.md#更新-concord-代理核心)。
+
 ## 源码导航
 
 | 目录 | 用途 |

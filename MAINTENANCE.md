@@ -19,6 +19,12 @@
 | 管理页 | `webui/` 通过受限控制命令调用模块，`tools/app-labels/` 解析应用；不要把有 Root 权限的管理页和代理面板合并。 |
 | 打包 | `tools/release_core.py` 校验历史发布包和 Root TUN 补丁核心；`build.py` 仅组装允许的资源。升级核心需同时复核上游源码、补丁、摘要、许可及 TUN 真机行为。 |
 
+## 独立核心与模块的发布边界
+
+- `main` 的 [Android arm64 工作流](https://github.com/fallenleave0620/concord/blob/main/.github/workflows/concord-arm64.yml) 跟踪上游正式版，应用 Root TUN 补丁并检查产物标记。补丁不适用时应修复补丁，不能跳过检查。普通 CLI 默认不启用 Root TUN。
+- WebUI 读取本仓库 Latest 中的 `concord-android-arm64`，不是上游二进制。`v0.1.1+3` 的补丁重编标签为 `android-arm64-v0.1.1+3-root-tun.1`，不能用旧的同基线标签代替。模块仍发布为 Pre-release，不抢占 Latest；更新 Latest 不会替换模块 ZIP 内固定的核心。
+- [下载校验](tools/subctl/core.go)负责复查标签、摘要、大小和 ELF；[槽位管理](concord/scripts/core.sh)负责检查补丁标记、按当前模式预检并切换。`cores/active` 首行记录槽位、标签和可选的 `tun` 标记，次行仅用于首次启动回退。[服务脚本](concord/scripts/service.sh)确认就绪后保留首行。不要手改槽位记录。
+
 ## 发布前检查
 
 从仓库根运行，使用可信本地工具链及已就绪的依赖。测试使用临时目录，不要在手机运行这些模拟脚本。
