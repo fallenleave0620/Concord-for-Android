@@ -82,9 +82,13 @@
 <label><span>共享系统 DNS<small id="dnsShareState" role="status">正在读取…</small></span><input type="checkbox" role="switch" id="dnsShare" disabled aria-describedby="dnsShareHelp"></label>
 <p id="dnsShareHelp">TUN / TProxy 仅重定向 IPv4 TCP / UDP 53。共享接管时，在同时有两类 DNS 的网络上让系统 IPv6 明文 DNS 回退 IPv4；切换网络后自动刷新 DNS 回退规则，无需重启核心。全应用模式自动接管系统 DNS，无需开启。分应用模式默认共享系统 DNS；关闭后仅接管选中 UID 自身的 DNS，部分网站可能无法访问。开启共享会影响其他应用，并强制使用真实 IP（不使用 Fake-IP）。</p></section>
 <section><h2>运行时配置</h2>
-<p>查看当前进程启动时的配置摘要。已隐藏节点凭据、订阅地址和密钥。面板临时改动与实时选中节点请在 Zashboard 查看。</p>
+<p>按 Mihomo YAML 格式查看本次启动配置。节点及订阅来源使用代号，凭据、私有链接等已脱敏。包含 DNS 和分流规则，请勿公开分享或直接导入。面板临时改动与实时选中节点请在 Zashboard 查看。</p>
 <div class="row"><button id="readRuntime">查看运行配置</button><button id="hideRuntime" hidden>收起</button></div>
-<p id="runtimeState" role="status"></p><pre id="runtimeYaml" hidden></pre></section>
+<p id="runtimeState" role="status"></p>
+<div id="runtimeTools" hidden>
+<div class="row"><select id="runtimeSection" aria-label="配置字段"></select><input id="runtimeQuery" type="search" placeholder="搜索当前范围" aria-label="搜索当前范围" autocomplete="off" spellcheck="false"></div>
+<p id="runtimeCount" role="status"></p></div>
+<pre id="runtimeYaml" hidden></pre></section>
 <section><h2>内核扩展与 DNS 状态</h2><button id="refreshNet">刷新检测结果</button>
 <pre id="netInfo" role="status">点击刷新查看本机检测结果</pre></section>
 <section hidden id="cn"><small>TPROXY　/　CN IP</small><h2>绕过中国大陆 IP</h2>
@@ -134,5 +138,5 @@
 <div class="row"><select id="logType" aria-label="日志来源"><option value="core">最近运行</option><option value="previous">上次运行</option><option value="boot">启动与守护</option><option value="check">配置校验</option><option value="upgrade">升级</option></select><button data-tool="log">刷新日志</button></div>
 <p>最新在前，连续相同事件合并。目标编号仅在本次读取中有效，分流记录不代表连接成功。若只看到告警，请检查运行时日志级别，warning 不记录普通连接。</p></details>
 <div hidden id="results"><h3 id="reportTitle"></h3><small id="logSummary"></small><select hidden id="logCategory" aria-label="日志类别"><option value="">全部事件</option><option value="issues">警告和错误</option><option value="route">连接分流</option><option value="dns">DNS 与 53 端口</option></select><input id="filter" type="search" aria-label="筛选结果" placeholder="筛选结果"><pre id="report" tabindex="0"></pre><button id="copy">复制显示内容</button></div></section>
-<section><h2>关于 Concord for Android</h2><p>模块 v1.0.9 · 内置核心 0.1.1+3 · Android arm64</p><p>Zashboard 127.0.0.1:9090/ui/ · Mixed :7890</p><button id="key">查看面板密钥</button><code id="token"></code><p><a href="https://github.com/fallenleave0620/concord/tree/magisk-module" rel="noopener noreferrer" target="_blank">项目主页 ↗</a>　<a href="https://github.com/fallenleave0620/concord/blob/magisk-module/CHANGELOG.md" rel="noopener noreferrer" target="_blank">更新日志 ↗</a></p></section></div>
-<footer>Concord for Android　·　v1.0.9</footer></main><nav aria-label="主导航"><button data-go="home" ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>概览</button><button data-go="subs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6"/></svg>订阅</button><button data-go="apps"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>应用</button><button data-go="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>更多</button></nav><script src="control.js"></script></body></html>
+<section><h2>关于 Concord for Android</h2><p>模块 v1.1.0 · 内置核心 0.1.1+3 · Android arm64</p><p>Zashboard 127.0.0.1:9090/ui/ · Mixed :7890</p><button id="key">查看面板密钥</button><code id="token"></code><p><a href="https://github.com/fallenleave0620/concord/tree/magisk-module" rel="noopener noreferrer" target="_blank">项目主页 ↗</a>　<a href="https://github.com/fallenleave0620/concord/blob/magisk-module/CHANGELOG.md" rel="noopener noreferrer" target="_blank">更新日志 ↗</a></p></section></div>
+<footer>Concord for Android　·　v1.1.0</footer></main><nav aria-label="主导航"><button data-go="home" ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>概览</button><button data-go="subs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6"/></svg>订阅</button><button data-go="apps"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>应用</button><button data-go="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>更多</button></nav><script src="control.js"></script></body></html>

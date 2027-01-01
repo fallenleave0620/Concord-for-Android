@@ -229,7 +229,27 @@ $("autostart").onchange=()=>saveServiceSwitch("autostart",autostart)
 $("recovery").onchange=()=>saveServiceSwitch("recovery",recovery)
 $("ipv6").onchange=()=>toggleSetting("ipv6",ipv6,"ipv6-set")
 $("dnsShare").onchange=()=>toggleSetting("dnsShare",dnsShare,"dns-share-set")
+let runtimeLines=[],runtimeEpoch=0
+function filterRuntime(){
+  const part=$("runtimeSection").value,query=$("runtimeQuery").value.trim().toLowerCase()
+  const yaml=$("runtimeYaml"),result=[]
+  let section=""
+  for(let i=0;i<runtimeLines.length;i++){
+    const line=runtimeLines[i]
+    if(line && !/^\s/.test(line))section=line.split(":",1)[0]
+    if(part && part!==section)continue
+    if(!query)result.push(line)
+    else if(line.toLowerCase().includes(query))result.push(`${i+1} │ ${line}`)
+  }
+  $("runtimeCount").textContent=query?`匹配 ${result.length} 行 · 左侧为原行号`:`${result.length} / ${runtimeLines.length} 行`
+  yaml.textContent=result.join("\n");yaml.hidden=!result.length;yaml.scrollTop=0
+}
+$("runtimeSection").onchange=filterRuntime
+$("runtimeQuery").oninput=filterRuntime
 function clearRuntime(){
+  runtimeEpoch++;runtimeLines=[]
+  $("runtimeTools").hidden=true;$("runtimeQuery").value="";$("runtimeCount").textContent=""
+  $("runtimeSection").replaceChildren();$("runtimeSection").value=""
   $("runtimeYaml").textContent="";$("runtimeYaml").hidden=true
   $("runtimeState").textContent="";$("hideRuntime").hidden=true
   $("readRuntime").textContent="查看运行配置"
@@ -238,10 +258,11 @@ $("hideRuntime").onclick=clearRuntime
 $("readRuntime").onclick=async()=>{
   if(busy)return
   busy=true;buttons();clearRuntime()
-  const state=$("runtimeState"),yaml=$("runtimeYaml")
+  const state=$("runtimeState"),epoch=runtimeEpoch
   state.textContent="正在读取当前核心配置…"
   try{
     const text=await run(ctl+"runtime-config")
+    if(epoch!==runtimeEpoch)return
     if(text==="offline"){state.textContent="核心未运行，没有可查看的运行配置。";return}
     const [header,...lines]=text.split(/\r?\n/)
     const [status,active,pid,policy,scope]=header.split(" ")
@@ -250,9 +271,19 @@ $("readRuntime").onclick=async()=>{
     const dns={shared:"共享系统 DNS",apps:"仅应用 DNS",none:"未安装 DNS 规则",unknown:"DNS 范围未知"}
     const route=active==="mixed"?"仅手动代理":apps[policy]+(status==="paused"||active==="redir"?"":" · "+dns[scope])
     state.textContent=`${labelMode[active]} · PID ${pid} · ${status==="paused"?"已暂停接管":"核心运行中"} · ${route}`
-    yaml.textContent=lines.join("\n");yaml.hidden=false;yaml.scrollTop=0
+    runtimeLines=lines
+    const sections=new Set([""])
+    for(const line of lines){
+      const match=/^([a-zA-Z0-9_-]+):/.exec(line)
+      if(match)sections.add(match[1])
+    }
+    for(const key of sections){
+      const opt=document.createElement("option");opt.value=key;opt.textContent=key||"全部字段"
+      $("runtimeSection").append(opt)
+    }
+    $("runtimeTools").hidden=false;filterRuntime()
     $("readRuntime").textContent="刷新配置";$("hideRuntime").hidden=false
-  }catch{state.textContent="无法读取运行配置，请等待服务切换完成后重试。"}
+  }catch{if(epoch===runtimeEpoch)state.textContent="无法读取运行配置，请等待服务切换完成后重试。"}
   finally{busy=false;buttons()}
 }
 $("refreshNet").onclick=async()=>{
