@@ -1,14 +1,33 @@
+"""Pinned GitHub CLI release shared with the module packager."""
 from pathlib import Path
-import hashlib, io, urllib.request, zipfile
+import hashlib
+import urllib.request
 
-url = "https://github.com/fallenleave0620/concord/releases/download/module-v0.8.0/Concord-Root-0.8.0-arm64.zip"
-with urllib.request.urlopen(url, timeout=90) as response:
-    data = response.read()
-if hashlib.sha256(data).hexdigest() != "236eb7c6a97c65d45208895b7a8b2b054fd9e33f5b6577ffdd6db0202636f036":
-    raise ValueError("unexpected v0.8.0 archive")
-with zipfile.ZipFile(io.BytesIO(data)) as archive:
-    core = archive.read("concord")
-if hashlib.sha256(core).hexdigest() != "c0d2c907a1e5854d16b381b6f802de00ec4761f85c98b0945124da00e5dbcfc8":
-    raise ValueError("unexpected Root TUN binary")
-with Path("concord-android-arm64").open("xb") as out:
-    out.write(core)
+TAG = "android-arm64-v0.1.1+3-root-tun.1"
+SHA256 = "d48a7c09a0322d57337d4e294fd3e37a1d0f09dbd000d330e14bcf2adc63d444"
+ASSET = "concord-android-arm64"
+URL = ("https://github.com/fallenleave0620/concord/releases/download/"
+       + TAG.replace("+", "%2B") + "/" + ASSET)
+
+
+def verify_core(core):
+    if hashlib.sha256(core).hexdigest() != SHA256:
+        raise ValueError(f"unexpected SHA-256 for {TAG}")
+    if core[:6] != b"\x7fELF\x02\x01" or core[18:20] != b"\xb7\x00":
+        raise ValueError("expected little-endian ARM64 ELF")
+    if b"CONCORD_ROOT_TUN" not in core:
+        raise ValueError("missing Root TUN support marker")
+
+
+def fetch_core():
+    with urllib.request.urlopen(URL, timeout=90) as response:
+        core = response.read(64 * 1024 * 1024 + 1)
+    verify_core(core)
+    return core
+
+
+if __name__ == "__main__":
+    data = fetch_core()
+    with Path(ASSET).open("xb") as out:
+        out.write(data)
+    print(TAG, SHA256, ASSET)

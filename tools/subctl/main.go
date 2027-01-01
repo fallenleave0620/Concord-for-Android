@@ -17,6 +17,7 @@ type Options struct {
 	Name, URL, Mode, Servers, Defaults, Fallback, Direct, Respect, Range string
 	UserAgent, Exclude                                                   string `json:",omitempty" yaml:",omitempty"`
 	Override, DropPolicy, DropProxy, DropFilter, DropFallback            bool
+	ModuleDNS                                                            bool `json:",omitempty" yaml:",omitempty"`
 }
 type Profile struct {
 	Options

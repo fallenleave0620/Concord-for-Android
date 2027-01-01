@@ -43,7 +43,7 @@ function summary(items){
   const latest=Math.max(0,...items.map(i=>Date.parse(i.updated)||0))
   $("summary").textContent=items.length?`已合并 ${items.length} 份订阅`+(count?` · ${count} 个静态节点`:""):"本地配置"
   $("recent").textContent=latest?"最近更新 · "+new Date(latest).toLocaleString():"无订阅时使用 config.yaml"
-  $("dnsText").textContent=primary?(primary.settings.Override?"已覆写":primary.fallback?"模块默认":"遵循订阅"):"本地配置"
+  $("dnsText").textContent=primary?(primary.settings.Override?(primary.settings.ModuleDNS?"模块默认":"已覆写"):primary.fallback?"模块默认":"遵循订阅"):"本地配置"
   $("welcome").hidden=!!items.length
   $("syncAll").hidden=!items.length
 }
@@ -70,7 +70,7 @@ function cards(){
   if(primary)card.className="active"
   const add=(tag,str)=>{const el=document.createElement(tag);el.textContent=str;card.append(el);return el}
   add("h2",item.settings.Name)
-  add("small",(primary?"DNS 主来源 · ":"")+(item.settings.Override?"已开启 DNS 覆写":item.fallback?"无 DNS · 模块默认":"遵循订阅 DNS"))
+  add("small",(primary?"DNS 主来源 · ":"")+(item.settings.Override?(item.settings.ModuleDNS?"模块默认 DNS":"已开启 DNS 覆写"):item.fallback?"无 DNS · 模块默认":"遵循订阅 DNS"))
   add("p",item.host+" · "+new Date(item.updated).toLocaleString())
   if(item.count>0)add("p",item.count+" 个静态节点")
   usageInfo(add,item.usage)
@@ -91,8 +91,13 @@ function cards(){
  warnDNS()
 }
 function closeSub(){editing=null;$("URL").value="";$("rawDNS").textContent="";$("formSub").hidden=true;$("library").hidden=$("cards").hidden=false}
+function syncDNSFields(){
+ $("dnsFields").hidden=!$("Override").checked
+ $("manualDNS").hidden=$("ModuleDNS").checked
+ $("moduleDNSHint").hidden=!$("ModuleDNS").checked
+}
 function readOpts(o){
- $("Override").checked=!!o.Override;$("dnsFields").hidden=!o.Override
+ $("Override").checked=!!o.Override;$("ModuleDNS").checked=!!o.ModuleDNS;syncDNSFields()
  for(const k of dnsKeys)$(k).value=o[k]||""
  for(const k of dropKeys)$(k).checked=!o[k]
 }
@@ -124,7 +129,7 @@ async function subOp(op,data){
 $("openGroups").onclick=()=>act("panel")
 $("addSub").onclick=()=>editSub("")
 $("cancelSub").onclick=closeSub
-$("Override").onchange=()=>$("dnsFields").hidden=!$("Override").checked
+$("Override").onchange=$("ModuleDNS").onchange=syncDNSFields
 $("resetDNS").onclick=()=>readOpts({})
 $("updateAll").onclick=()=>subOp("all")
 $("seeDNS").onclick=async()=>{
@@ -132,7 +137,7 @@ $("seeDNS").onclick=async()=>{
  const id=editing;try{const data=await run(ctl+"sub-dns "+enc({ID:id}));if(id!==editing||page!=="subs")return;raw.textContent=data==="null"?"未提供 DNS，使用模块默认":JSON.stringify(JSON.parse(data),null,2);raw.hidden=false}catch(e){$("note").textContent=e.message}
 }
 $("saveSub").onclick=()=>{
- const o={ID:editing,Name:$("Name").value.trim(),URL:$("URL").value.trim(),Override:$("Override").checked}
+ const o={ID:editing,Name:$("Name").value.trim(),URL:$("URL").value.trim(),Override:$("Override").checked,ModuleDNS:$("ModuleDNS").checked}
  if(!o.Name||(!o.ID&&!o.URL)){alert("请填写名称和地址");return}
  for(const k of [...dnsKeys,"UserAgent","Exclude"])o[k]=$(k).value.trim()
  for(const k of dropKeys)o[k]=!$(k).checked
@@ -509,6 +514,10 @@ async function coreAction(action){
       // Only pass strictly validated release identifiers to the Root shell bridge.
       if(typeof tag!=="string"||!/^android-arm64-v[0-9]+\.[0-9]+\.[0-9]+(?:[+.-][0-9A-Za-z.-]+)?$/.test(tag)||
          typeof sha256!=="string"||!/^[a-f0-9]{64}$/.test(sha256)||!Number.isSafeInteger(size)||size<=0)throw Error("正式版信息无效")
+      if(data.bundled===sha256){
+        msg.textContent=installedCore?"最新正式版与内置核心相同，可停服后恢复内置":"内置核心已是最新正式版"
+        return
+      }
       coreCandidate={tag,sha256,size}
       $("coreCandidate").textContent=`最新正式版：${tag} · ${bytes(size)}\nSHA-256：${sha256}`
       $("coreInstall").textContent=installedCore===tag?"重新安装":"下载并安装"

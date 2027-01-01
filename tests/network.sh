@@ -149,13 +149,16 @@ grep -q "nat -D OUTPUT" trace
 echo "PASS: render, dual stack, partial failure, cleanup, mixed and redir"
 unset reject
 cmd() {
+  # Simulate Binder rejecting inherited private files on standard descriptors.
+  if [ -f /dev/fd/0 ] || [ -f /dev/fd/1 ] || [ -f /dev/fd/2 ]; then return 1; fi
+  [ "${package_unavailable:-0}" = 0 ] || return 1
   case " $* " in
     *" -s "*) printf "%s\n" "package:android uid:1000" "package:com.shared uid:10001"; return;;
     *" -3 "*) printf "%s\n" "package:com.beta uid:10001" "package:com.alpha uid:10000" "package:com.second uid:110001"; return;;
   esac
   printf "%s\n" "package:com.alpha uid:10000" "package:com.beta uid:10001" "package:com.shared uid:10001" "package:com.last uid:99999" "package:android uid:1000"
 }
-app_catalog >catalog
+app_catalog <profile.yaml >catalog 2>>upgrade.log
 grep -qx "android 1000 system" catalog
 grep -qx "com.shared 10001 system" catalog
 grep -qx "com.beta 10001 user" catalog
@@ -164,7 +167,20 @@ printf "allow\nandroid\n" >apps
 if ranges apps; then exit 8; fi
 echo "PASS: system and user catalog, shared UID, low-UID exclusion"
 printf 'allow\ncom.beta\n' > apps
-: >trace; mode=tun; setup_net
+: >trace; mode=tun
+for log in boot.log upgrade.log; do
+  setup_net <profile.yaml >>"$log" 2>&1
+  grep -q "uidrange 10001-10001" trace
+  cleanup; : >trace
+done
+printf "deny\ncom.beta\n" >apps
+package_unavailable=1
+if setup_net >>boot.log 2>&1; then exit 9; fi
+[ ! -s trace ] && [ ! -s uid.ranges ] || exit 10
+unset package_unavailable
+echo "PASS: Binder descriptor isolation and fail-closed package lookup"
+printf 'allow\ncom.beta\n' > apps
+setup_net
 grep -q "uidrange 10001-10001" trace
 echo all >apps; cleanup
 grep -q "ip -6 rule del pref 8843 uidrange 10001-10001" trace

@@ -1,6 +1,11 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Concord for Android</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f8ff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#11131b">
+<!-- KernelSU serves this from its own WebView origin. -->
+<link rel="stylesheet" href="/internal/insets.css">
 <link rel="stylesheet" href="style.css">
 <body><main>
 <header><h1>Concord for Android</h1><button id="refresh">↻ 刷新</button></header>
@@ -41,20 +46,24 @@
 <label>地址<input type="password" id="URL" autocomplete="off" placeholder="https://…"></label><p id="remoteHost"></p>
 <details id="advanced"><summary>高级设置 · DNS 与节点过滤</summary><label>请求标识<input id="UserAgent" placeholder="默认 clash.meta" maxlength="256" autocomplete="off"></label><label>排除关键词<input id="Exclude" placeholder="可选" autocomplete="off"></label><p id="filterHint">额外排除词用逗号分隔，按文字匹配。留空仅使用默认过滤。仅在订阅有特殊要求时修改请求标识。</p>
 <label>DNS 覆写<input type="checkbox" role="switch" id="Override"></label>
-<p>关闭时沿用此订阅 DNS，无 DNS 段时使用模块默认值。全局增强模式和冲突项以 DNS 主来源为准。仅监听 127.0.0.1:1053。</p>
-<div id="dnsFields" hidden><p>开启时启用 DNS。留空跟随订阅，多地址用换行分隔。</p>
-<label>增强模式<select id="Mode"><option value="">遵循订阅</option><option>redir-host</option><option>fake-ip</option></select></label>
-<label>遵循路由规则<select id="Respect"><option value="">遵循订阅</option><option value="true">开启</option><option value="false">关闭</option></select></label>
-<label>主要 DNS<textarea id="Servers" rows="2" placeholder="遵循订阅"></textarea></label>
-<label>默认 DNS<textarea id="Defaults" rows="2" placeholder="遵循订阅"></textarea></label>
-<label>备用 DNS<textarea id="Fallback" rows="2" placeholder="遵循订阅"></textarea></label>
-<label>直连 DNS<textarea id="Direct" rows="2" placeholder="遵循订阅"></textarea></label>
-<label>Fake-IP IPv4 范围<textarea id="Range" rows="2" placeholder="遵循订阅"></textarea></label>
-<label>保留域名解析策略<input type="checkbox" id="DropPolicy"></label>
-<label>保留节点专用 DNS 及策略<input type="checkbox" id="DropProxy"></label>
-<label>保留 Fake-IP 过滤规则和模式<input type="checkbox" id="DropFilter"></label>
-<label>保留备用 DNS 过滤规则<input type="checkbox" id="DropFallback"></label>
-<p>若启用遵循路由规则，请保留有效节点 DNS。取消保留会移除对应字段。</p><button id="resetDNS">恢复订阅默认</button></div>
+<p>关闭时沿用此订阅 DNS，无 DNS 段时使用模块默认值。全局 enhanced-mode 和冲突项以 DNS 主来源为准。仅监听 127.0.0.1:1053。</p>
+<div id="dnsFields" hidden>
+<label>使用模块默认 DNS<input type="checkbox" role="switch" id="ModuleDNS"></label>
+<p id="moduleDNSHint" hidden>忽略此订阅的 dns 段，使用模块默认配置。关闭此选项可恢复手动覆写。其他订阅仍按各自设置合并。</p>
+<div id="manualDNS"><p>留空跟随订阅，多地址用换行分隔。</p>
+<label>enhanced-mode<select id="Mode"><option value="">遵循订阅</option><option>redir-host</option><option>fake-ip</option></select></label>
+<label>respect-rules<select id="Respect"><option value="">遵循订阅</option><option value="true">开启</option><option value="false">关闭</option></select></label>
+<label>nameserver<textarea id="Servers" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>default-nameserver<textarea id="Defaults" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>fallback<textarea id="Fallback" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>direct-nameserver<textarea id="Direct" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>fake-ip-range<textarea id="Range" rows="2" placeholder="遵循订阅"></textarea></label>
+<label>保留 nameserver-policy<input type="checkbox" id="DropPolicy"></label>
+<label>保留 proxy-server-nameserver / proxy-server-nameserver-policy<input type="checkbox" id="DropProxy"></label>
+<label>保留 fake-ip-filter / fake-ip-filter-mode<input type="checkbox" id="DropFilter"></label>
+<label>保留 fallback-filter<input type="checkbox" id="DropFallback"></label>
+<p>启用 respect-rules 时，请保留有效的 proxy-server-nameserver。取消保留会移除对应字段。</p></div>
+<button id="resetDNS">恢复订阅默认</button></div>
 <button id="seeDNS">查看原始 DNS</button><pre id="rawDNS" hidden></pre>
 </details>
 <p>保存后自动合并节点，运行中会短暂重启服务。地址仅保存在 Root 私有目录。安全起见只导入可信来源。</p>

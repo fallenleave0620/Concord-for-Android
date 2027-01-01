@@ -38,7 +38,7 @@ TUN、TProxy、Redir 和 Mixed 均支持带 Root TUN 补丁的更新核心。已
 
 ## 构建和开源许可
 
-[模块工作流](.github/workflows/module.yml) 复用 [v0.8.0 Release](https://github.com/fallenleave0620/concord/releases/tag/module-v0.8.0) 的 Root TUN 核心，校验 ZIP 与核心 SHA-256 后只编译 Go 配置助手和应用标签 DEX。构建与发布分开，校验公开下载后再更新 KernelSU 清单。
+[模块工作流](.github/workflows/module.yml) 直接打包与管理页更新同源的 [Android arm64 正式版](https://github.com/fallenleave0620/concord/releases/tag/android-arm64-v0.1.1+3-root-tun.1)，校验固定 SHA-256、架构与 Root TUN 标记。若最新正式版与内置核心相同，无需重复下载；已装其他版本可停服后恢复内置。构建与发布分开，校验公开下载后再更新 KernelSU 清单。
 
 | 组件与对应源码 | 许可及说明 |
 | --- | --- |

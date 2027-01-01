@@ -31,7 +31,9 @@ cat >> internal/scripts/service.sh <<'EOF'
 service_exec(){ shift; exec "$@"; }
 EOF
 test "$(ctl core-status)" = '{"installed":"","tun":false}'
-test "$(ctl core-check)" = '{"installed":"","tun":false,"tag":"android-arm64-v1.2.3","sha256":"abc","size":42}'
+bundled=$(sha256sum internal/bin/concord | cut -d" " -f1)
+test "$(ctl core-check)" = '{"installed":"","tun":false,"bundled":"'"$bundled"'","tag":"android-arm64-v1.2.3","sha256":"abc","size":42}'
+if ctl core-install android-arm64-v1.2.3 "$bundled" 2>&1 | grep -q "与内置核心相同"; then :; else exit 1; fi
 install(){ ctl core-install "android-arm64-v1.2.$1" abc; }
 if install 3; then exit 1; fi
 test ! -e cores/active; test ! -e runtime/trace

@@ -17,7 +17,7 @@
 | 分流 | `concord/defaults/config.yaml` 与 `tools/subctl/defaults.go` 必须逐字节一致。模板变化需检查 `main.go` 原厂模板判定，不能覆盖用户手改内容。 |
 | 订阅与调优 | `aggregate.go`、`merge.go`、`usage.go` 和 `tuning.go`。不记录订阅 URL、密钥或原始日志。 |
 | 管理页 | `webui/` 通过受限控制命令调用模块，`tools/app-labels/` 解析应用；不要把有 Root 权限的管理页和代理面板合并。 |
-| 打包 | `tools/release_core.py` 校验历史发布包和 Root TUN 补丁核心；`build.py` 仅组装允许的资源。升级核心需同时复核上游源码、补丁、摘要、许可及 TUN 真机行为。 |
+| 打包 | `tools/release_core.py` 固定本仓库 Android arm64 正式版 TAG 和 SHA256；下载与 `build.py` 打包共用 verify_core，不再从旧模块 ZIP 提取。升级核心需同时复核上游源码、补丁、摘要、许可及 TUN 真机行为。 |
 
 ## 独立核心与模块的发布边界
 

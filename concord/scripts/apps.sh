@@ -6,8 +6,13 @@ kawk() {
   done
   return 1
 }
+# Binder forwards stdin/stdout/stderr to system_server. Capture stdout in
+# command substitution and never pass private boot/upgrade logs to Binder.
+package_list() {
+  cmd package list packages -U "$@" --user 0 </dev/null 2>/dev/null
+}
 packages() {
-  raw=$(cmd package list packages -U --user 0) || return 1
+  raw=$(package_list) || return 1
   printf '%s\n' "$raw" | kawk '
     /^package:[a-zA-Z0-9_.]+ uid:[0-9]+/ {
       split($1,p,":"); split($2,u,":"); if (u[2]>=10000 && u[2]<=99999) { print p[2],u[2]; n++ }
@@ -15,8 +20,8 @@ packages() {
 }
 # Display system UIDs too, but never include them in packages() for routing.
 app_catalog() {
-  system=$(cmd package list packages -U -s --user 0) || return 1
-  user=$(cmd package list packages -U -3 --user 0) || return 1
+  system=$(package_list -s) || return 1
+  user=$(package_list -3) || return 1
   { printf "%s\n" "$system"; echo --; printf "%s\n" "$user"; } | kawk '
     BEGIN { type="system" }
     $0=="--" { type="user"; next }

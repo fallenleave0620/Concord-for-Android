@@ -27,6 +27,9 @@ func dnsOf(m object) object {
 	return dns
 }
 func fakeMode(p Profile, dns object) bool {
+	if p.Override && p.ModuleDNS {
+		return dnsOf(defaults())["enhanced-mode"] == "fake-ip"
+	}
 	if p.Override && p.Mode != "" {
 		return p.Mode == "fake-ip"
 	}
@@ -95,7 +98,11 @@ func compose(p Profile, id string) string {
 	}
 	need(out["proxies"] != nil || out["proxy-providers"] != nil, "缺少节点或代理提供者")
 	need(out["rules"] != nil || out["proxy-groups"] != nil || out["mode"] == "global", "请使用完整 Clash 配置而非仅节点订阅")
-	out["dns"] = apply(dnsOf(src), p.Options)
+	if p.Override && p.ModuleDNS {
+		out["dns"] = dnsOf(defaults())
+	} else {
+		out["dns"] = apply(dnsOf(src), p.Options)
+	}
 	for _, key := range []string{"proxy-providers", "rule-providers"} {
 		if out[key] == nil {
 			continue

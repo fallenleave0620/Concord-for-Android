@@ -68,6 +68,9 @@ async function test(){
   assert(!calls.some(op=>op.startsWith("core-")))
   $("coreDetails").open=true;$("coreDetails").ontoggle();await tick()
   assert.equal(calls.at(-1),"core-status");assert($("coreReset").disabled)
+  release.bundled=sha256;await $("coreCheck").onclick()
+  assert($("coreInstall").hidden&&$("coreInstall").disabled);assert.match($("coreMessage").textContent,/内置核心已是最新/)
+  delete release.bundled
   await $("coreCheck").onclick();assert.match($("coreCandidate").textContent,/SHA-256/);assert(!$("coreInstall").disabled)
   const cmd=`core-install ${tag} ${sha256}`
   context.confirm=text=>{assert(text.includes(sha256)&&text.includes("Root")&&text.includes("fallenleave0620/concord"));return false}
@@ -86,7 +89,12 @@ async function test(){
   status="Offline · tun";ipv6="unknown";await $("refresh").onclick();assert($("ipv6").disabled)
   assert.match($("ipv6State").textContent,/读取失败/);await toggle6(true);assert.equal(writes6().length,2)
   ipv6="false";await $("refresh").onclick()
-  $("firstSub").onclick();assert.equal($("formSub").hidden,false);assert.equal($("advanced").open,false);$("cancelSub").onclick()
+  $("firstSub").onclick();assert.equal($("formSub").hidden,false);assert.equal($("advanced").open,false)
+  vm.runInContext('readOpts({Override:true,ModuleDNS:true,Servers:"9.9.9.9"})',context)
+  assert($("manualDNS").hidden&&!$("moduleDNSHint").hidden)
+  $("ModuleDNS").checked=false;$("ModuleDNS").onchange()
+  assert(!$("manualDNS").hidden);assert.equal($("Servers").value,"9.9.9.9")
+  $("resetDNS").onclick();assert(!$("Override").checked&&$("dnsFields").hidden);$("cancelSub").onclick()
   const onMore=document.querySelectorAll("[data-go]")[3]
   onMore.onclick();assert(!calls.includes("net-info"))
   assert(!calls.includes("runtime-config"));await $("readRuntime").onclick()

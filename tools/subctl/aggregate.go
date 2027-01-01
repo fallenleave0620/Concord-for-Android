@@ -158,7 +158,7 @@ func aggregateMode(db DB, mode string) string {
 		need(yaml.Unmarshal([]byte(raw), &tree) == nil, "DNS 解析失败")
 		dn := field(tree.Content[0], "dns")
 		// Secondary defaults must not override a private primary DNS policy.
-		if id != db.Active && originalDNS(p) == nil {
+		if id != db.Active && ((p.Override && p.ModuleDNS) || originalDNS(p) == nil) {
 			dn = nil
 		}
 		for _, key := range []string{"nameserver-policy", "proxy-server-nameserver-policy"} {

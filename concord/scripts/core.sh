@@ -27,9 +27,14 @@ core_status() {
   printf '{"installed":"%s","tun":%s}\n' "$core_tag" "$core_tun"
   exit 0
 }
+bundled_digest() {
+  digest_line=$(sha256sum "$M/internal/bin/concord") || return 1
+  printf "%s\n" "${digest_line%% *}"
+}
 core_check() {
   info=$("$M/internal/bin/subctl" core-check) || exit 1
-  printf '{"installed":"%s","tun":%s,%s\n' "$core_tag" "$core_tun" "${info#?}"
+  bundled=$(bundled_digest) || fail "内置核心校验失败"
+  printf '{"installed":"%s","tun":%s,"bundled":"%s",%s\n' "$core_tag" "$core_tun" "$bundled" "${info#?}"
   exit 0
 }
 core_change() {
@@ -42,6 +47,8 @@ core_change() {
     echo "已恢复内置核心"; return 0
   fi
   [ "$#" = 3 ] || fail "请先确认正式版"
+  bundled=$(bundled_digest) || fail "内置核心校验失败"
+  [ "$3" != "$bundled" ] || fail "正式版与内置核心相同，无需下载"
   next_slot=a; [ "$core_slot" != a ] || next_slot=b
   (
     trap - EXIT

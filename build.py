@@ -1,7 +1,8 @@
-"""Run from this branch: python3 build.py /path/to/patched/concord [output-directory]."""
+"""Run from this branch: python3 build.py concord-android-arm64 [output-directory]."""
 from pathlib import Path
 import hashlib, io, json, re, sys, urllib.request, zipfile
 from urllib.parse import urlparse
+from tools.release_core import verify_core
 
 def fetch(url):
     with urllib.request.urlopen(url, timeout=60) as response:
@@ -105,7 +106,7 @@ require(props["id"] == "concord_root" and props["version"].split()[0] == version
         and int(props["versionCode"]) == update["versionCode"], "module version mismatch")
 require(props["updateJson"] == update["changelog"].removesuffix("CHANGELOG.md") + "update.json", "feed mismatch")
 files["internal/bin/concord"] = Path(sys.argv[1]).read_bytes()
-require(digest(files["internal/bin/concord"]) == "c0d2c907a1e5854d16b381b6f802de00ec4761f85c98b0945124da00e5dbcfc8", "wrong Root TUN core")
+verify_core(files["internal/bin/concord"])
 files["META-INF/licenses/Zashboard.txt"] = license_data
 files["META-INF/Zashboard.source"] = (asset + "\nsha256:" + expected + "\n").encode()
 files.update({"internal/dashboard/" + n: b for n,b in ui.items()})

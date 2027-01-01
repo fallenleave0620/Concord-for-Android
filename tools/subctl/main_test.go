@@ -24,6 +24,21 @@ dns:
   listen: 0.0.0.0:53
 `
 
+func TestModuleDNS(t *testing.T) {
+	p := Profile{Raw: sample, Options: Options{Override: true, ModuleDNS: true, Mode: "fake-ip", Servers: "9.9.9.9", DropPolicy: true}}
+	if !reflect.DeepEqual(dnsOf(parse(compose(p, "a"))), dnsOf(defaults())) || fakeMode(p, originalDNS(p)) {
+		t.Fatal("module DNS must replace both subscription DNS and manual overrides")
+	}
+	p.ModuleDNS = false
+	if !strings.Contains(compose(p, "a"), "9.9.9.9") {
+		t.Fatal("manual override was not preserved")
+	}
+	p.Override, p.ModuleDNS = false, true
+	if !strings.Contains(compose(p, "a"), "10.1.2.3") {
+		t.Fatal("disabled override must use subscription DNS")
+	}
+}
+
 func TestPreserve(t *testing.T) {
 	p := Profile{Raw: sample}
 	raw := originalDNS(p)
