@@ -199,13 +199,18 @@ safe_log() (
       else if (s ~ /reason=tun-missing/) msg="守护：虚拟网卡丢失"
       else if (s ~ /reason=core-exited/) msg="守护：核心已退出"
       else if (s ~ /reason=disabled/) {msg="守护：模块已禁用";problem=0}
+      else if (s ~ /hot upgrade waiting/) {msg="升级：等待管理器完成安装";problem=0}
+      else if (s ~ /hot upgrade preflight/) {msg="升级：预检查中";problem=0}
+      else if (s ~ /hot upgrade switching/) {msg="升级：切换模块目录";problem=0}
+      else if (s ~ /hot upgrade deferred: timeout/) msg="升级：等待管理器超时，保留暂存版"
+      else if (s ~ /hot upgrade deferred/) msg="升级：后台未提交，请检查暂存状态"
       else if (s ~ /hot upgrade ok/) {msg="升级：热升级完成";problem=0}
       else if (s ~ /not an isolated update|unknown install layout/) msg="升级：未识别到独立暂存目录"
       else if (s ~ /incompatible layout|incomplete live scripts|not an active userspace module/) msg="升级：模块布局不兼容或未启用"
       else if (s ~ /incompatible version/) msg="升级：版本不支持热升级"
       else if (s ~ /ambiguous service state|core still stopping/) msg="升级：无法确认旧核心已停止"
       else if (s ~ /new core failed to start/) msg="升级：新核心启动失败，尝试回退"
-      else if (s ~ /recovery incomplete/) msg="升级：恢复不完整，需重启"
+      else if (s ~ /recovery incomplete/) msg="升级：恢复不完整，重启前请检查安装目录"
       else if (s ~ /failed preflight/) msg="升级：预检查未通过"
       else if (s ~ /address already in use|listening at|listening on/) {
         problem=(s ~ /address already in use/);msg=(problem?"监听：地址或端口被占用":"监听：已启动")

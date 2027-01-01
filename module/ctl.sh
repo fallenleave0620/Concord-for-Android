@@ -142,7 +142,7 @@ case "$1" in
     [ "$#" -eq 2 ] || fail "需要 true 或 false"
     "$M/internal/bin/subctl" autostart-set "$ROOT" "$2" || fail "无法保存开机自启设置";;
   core-install|core-reset) core_change "$@";;
-  hot-upgrade) hot_upgrade;;
+  hot-upgrade) hot_upgrade "${2:-}";;
   sub-save|sub-update|sub-select|sub-delete) sub_change "${1#sub-}" "$2";;
   cn-update|cn-set) cn_change "$@";;
   apps) apps_change "$@";;

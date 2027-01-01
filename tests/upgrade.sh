@@ -32,6 +32,7 @@ for dir in "$stage" "$live"; do
   for src in "$base"/concord/scripts/*.sh; do
     sed "s|/data/adb|$sandbox|g;s|/system/bin/sh|/bin/sh|g" "$src" >"$dir/internal/scripts/${src##*/}"
   done
+  sed -i 's/sleep 1;/sleep 0.01;/;s/^  sleep 3$/  sleep 0.02/;s|/proc/\$\$/cgroup|/dev/null|' "$dir/internal/scripts/upgrade.sh"
   echo '. "$sandbox/stubs"' >>"$dir/internal/scripts/service.sh"
   sed -e "s|/data/adb|$sandbox|g;s|/system/bin/sh|/bin/sh|g" "$base/module/ctl.sh" > "$dir/ctl.sh"
   printf '%s\n' '#!/bin/sh' 'case "$1" in state-install|state-init|state-export|state-save) exit 0;; esac' '[ "$1" = render ] && [ "$#" -eq 1 ] || exit 1' 'echo "dns: {}"' "# $label" > "$dir/internal/bin/subctl"
@@ -42,15 +43,38 @@ touch "$live/update"
 # Managers may strip the distribution README and leave shell entry points 0644.
 rm "$live/README.md" "$live/internal/scripts/core.sh"
 chmod 0644 "$live/ctl.sh"
+cp -R "$stage" pristine
+cat >manager <<'EOF'
+ARCH=arm64; API=35; BOOTMODE=true; MODPATH=$sandbox/modules_update/concord_root
+set_perm_recursive(){ :; }; set_perm(){ :; }; abort(){ exit 2; }; ui_print(){ echo "$*"; }
+. ./install
+EOF
+log=$sandbox/concord-root/logs/upgrade.log
 apply(){
-  ( ARCH=arm64; API=35; BOOTMODE=true; MODPATH=$stage
-    set_perm_recursive(){ :; }; set_perm(){ :; }; abort(){ exit 2; }; ui_print(){ echo "$*"; }
-    . ./install ) >messages
-  test ! -d "$D/lock" && test ! -d "$live/.concord-hot"
-  test -e "$live/update" && test "$(cat "$D/subs.json")" = original
-  grep -q new "$stage/internal/bin/concord"
-  if ! grep -Eq "Updated live|Hot upgrade unavailable" messages; then cat messages; exit 1; fi
+  if [ ! -d "$stage" ]; then cp -R pristine "$stage"; fi
+  rm -f "$live/update"
+  mkdir -p "${log%/*}"; : >"$log"
+  sh manager >messages
+  grep -q 已安排 messages
+  test -d "$stage"
+  if [ ! -f skip-marker ]; then touch "$live/update"; fi
+  i=0
+  until grep -Eq "Hot upgrade (OK|deferred)" "$log" && [ ! -d "$D/lock" ]; do
+    i=$((i+1)); [ "$i" -lt 200 ] || { cat "$log"; exit 1; }; sleep 0.02
+  done
+  test "$(cat "$D/subs.json")" = original
+  if grep -q "Hot upgrade OK" "$log"; then
+    test ! -e "$live/update"; test ! -e "$stage"
+    echo "Updated live" >messages
+  else
+    if [ ! -f skip-marker ]; then test -f "$live/update"; fi
+    grep -q new "$stage/internal/bin/concord"
+    echo unavailable >messages
+  fi
 }
+touch skip-marker; apply; grep -q timeout "$log"; rm skip-marker
+grep -q old "$live/internal/bin/concord"
+touch "$live/obsolete"
 sed -i s/1000/900/ "$live/module.prop"
 apply; grep -q unavailable messages; grep -q old "$live/internal/bin/concord"
 sed -i s/900/1000/ "$live/module.prop"
@@ -60,12 +84,23 @@ touch "$D/paused"; apply; grep -q unavailable messages; test "$(cat "$D/running"
 mv "$live/internal" "$sandbox/previous"
 apply; grep -q unavailable messages; test "$(cat "$D/running")" = old
 mv "$sandbox/previous" "$live/internal"
+# Inject failure only on the second rename; old directory and update flag must return.
+mkdir fakebin
+cat >fakebin/mv <<'EOF'
+#!/bin/sh
+if [ "$1" = "$sandbox/modules_update/concord_root" ]; then exit 1; fi
+exec /bin/mv "$@"
+EOF
+chmod +x fakebin/mv
+(export PATH="$sandbox/fakebin:$PATH"; apply; grep -q "Cannot promote" "$log")
+test "$(cat "$D/running")" = old; test -f "$live/update"
 for flag in invalid reject; do
   touch "$D/$flag"; apply; grep -q unavailable messages
   test "$(cat "$D/running")" = old; test "$(cat "$live/webroot/index.html")" = old
   grep -q old "$live/internal/bin/subctl"; rm "$D/$flag"
 done
 apply; grep -q "Updated live" messages || { cat "$sandbox/concord-root/logs/upgrade.log"; exit 1; }
+test ! -e "$live/obsolete"
 test "$(cat "$D/running")" = new
 test "$(cat "$live/webroot/index.html")" = new; grep -q new "$live/internal/bin/subctl"
 # The active CLI lives outside both module trees. It must survive the swap and be

@@ -19,15 +19,20 @@ if [ -e "$D/.reset-request" ]; then
   ui_print "- Private archive: $D/backups/reset-*/previous/"
 fi
 ui_print "- Settings: $D/settings.yaml; local Clash profile: $D/config.yaml"
-# ctl.sh runs via sh. An old 0644 entry point is not a first installation.
-# hot_upgrade itself checks the isolated manager staging path and both IDs.
-if [ ! -e "$D/.reset-request" ] && { [ "${BOOTMODE:-false}" = true ] || [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ]; } &&
-   [ -f /data/adb/modules/concord_root/ctl.sh ]; then
-  if /system/bin/sh "$MODPATH/ctl.sh" hot-upgrade >>"$D/logs/upgrade.log" 2>&1; then
-    ui_print "- Updated live. 已热升级，请重新打开 WebUI；管理器可能仍显示待重启，本次无需重启。"
-  else
-    ui_print "- Hot upgrade unavailable. Check $D/logs/upgrade.log and check.log; reboot for staged version."
-  fi
+# The manager still writes module.prop and update after customize.sh returns.
+live=/data/adb/modules/concord_root
+schedule_hot() {
+  [ "$MODPATH" = /data/adb/modules_update/concord_root ] && [ -f "$live/ctl.sh" ] || return 1
+  command -v nohup >/dev/null 2>&1 || return 1
+  token=$(mktemp "$MODPATH/.hot.XXXXXX") || return 1
+  cp "$live/module.prop" "$token" || return 1
+  set -- /system/bin/sh -c '. "$1/internal/scripts/upgrade.sh" && wait_hot "$@"' concord-hot "$MODPATH" "$live" "$$" "$token"
+  if command -v setsid >/dev/null 2>&1; then set -- setsid "$@"; fi
+  nohup "$@" </dev/null >>"$D/logs/upgrade.log" 2>&1 &
+}
+if [ ! -e "$D/.reset-request" ] && [ "${BOOTMODE:-false}" = true ] && schedule_hot; then
+  ui_print "- 已安排后台热更新，请稍候再打开 WebUI。确认升级成功后无需重启。"
+  ui_print "- 若未生效，请查看升级日志并重启设备。"
 else
-  ui_print "- First install or offline installation: reboot to activate."
+  ui_print "- 请重启设备应用暂存版本。"
 fi
