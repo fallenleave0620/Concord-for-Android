@@ -45,6 +45,10 @@ git diff --check
 4. [发布工具](tools/publish.py) 校验提交、版本、ZIP 摘要、模块信息及权限；创建草稿、上传并核验 GitHub 摘要，标记为 Pre-release 而非 Latest。匿名回下载逐字节一致后，仅提交 `update.json`，普通快进推送。随后等待无参数 Raw 地址返回新内容。
 5. 确认两个提交、Release 附件、Raw 清单、CLI Latest；本机交接文档更新版本、摘要、测试范围与真机状态。
 
+### 发布后如何核对版本
+
+对照 Release 的模块 ZIP、机器人提交中的 `update.json` 和管理器使用的默认 Raw 地址，核对 `version`、`versionCode` 与 `zipUrl`。若分支地址仍返回旧版，用机器人提交的完整 SHA 替换 Raw URL 中的 `magisk-module` 复核。固定提交正确而默认地址滞后时，等待缓存刷新，不要重复发布。同步首页下载链接时使用普通文档提交。
+
 ## 失败处理
 
 - 构建或公开附件验证失败：不会切换清单。查看失败步骤，检查上游资源和版本字段。不要覆盖同名已发布包。

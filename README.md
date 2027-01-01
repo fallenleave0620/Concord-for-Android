@@ -20,7 +20,9 @@ Concord for Android（原 Concord Root）是为已 Root 的 Android arm64 设备
 
 [KernelSU 更新清单](update.json) · [维护与发版指南](MAINTENANCE.md) · [构建记录](https://github.com/fallenleave0620/concord/actions/workflows/module.yml)
 
-[下载 v1.1.0 预发布版（arm64）](https://github.com/fallenleave0620/concord/releases/tag/module-v1.1.0) · [安装、配置和排障](module/README.md) · [更新记录](CHANGELOG.md) · [全部版本](https://github.com/fallenleave0620/concord/releases)
+[下载 v1.1.1 预发布版（arm64）](https://github.com/fallenleave0620/concord/releases/tag/module-v1.1.1) · [安装、配置和排障](module/README.md) · [更新记录](CHANGELOG.md) · [全部版本](https://github.com/fallenleave0620/concord/releases)
+
+v1.1.1 去除了管理页按钮、底部导航和折叠标题点按时的蓝色方框，保留按压反馈和键盘焦点提示。若 KernelSU 暂未显示新版，可从上方预发布页下载模块 ZIP 覆盖安装。
 
 **从 v0.x 升级必须重启一次，旧配置不再自动导入。** 首次重启会把旧配置、订阅、名单、规则和缓存隔离到 `/data/adb/concord-root/backups/reset-*/previous/`，保留已有备份与独立日志。新配置默认 TUN，重新生成面板密钥，请重新添加订阅。安装前请另行备份；旧存档含敏感信息，不要分享或整目录回填。仅跨配置代次重置，同代小更新保留设置。
 
