@@ -1,9 +1,9 @@
 const ctl = "sh /data/adb/modules/concord_root/ctl.sh "
 const actions = ["pause","resume","start","stop","restart","status","panel","mode tun","mode tproxy","mode redir","mode mixed"]
-function run(cmd) {
+function run(cmd,timeout=120000) {
   return new Promise((resolve,reject)=>{
     const id="concord_"+ (++serial)
-    const timer=setTimeout(()=>{delete window[id];reject(Error("操作超时，请刷新状态"))},120000)
+    const timer=setTimeout(()=>{delete window[id];reject(Error("操作超时，请刷新状态"))},timeout)
     window[id]=(code,out,err)=>{clearTimeout(timer);delete window[id];if(+code)reject(Error(err||out||"操作失败"));else resolve(out.trim())}
     ksu.exec(cmd,"{}",id)
   })
@@ -280,6 +280,7 @@ function buttons(){
   $("power").disabled=busy||!mode
   $("pause").disabled=busy||!online
   $("key").disabled=busy||!mode
+  coreGuard()
   tuneGuard()
   $("firstSub").disabled=busy||!libraryReady
   if(paused){
@@ -473,6 +474,55 @@ const memHints={
 }
 const tuneKeys={limit:"memLimit",margin:"memMargin",interval:"smartInterval",tolerance:"smartTolerance"}
 let tuneSaved=null
+let installedCore=null,installedTun=false,coreCandidate=null
+const coreRepo="fallenleave0620/concord"
+function coreGuard(){
+  const locked=!mode||online||paused
+  $("coreGuard").textContent=locked?"请先到概览停止服务再安装或恢复，暂停接管不等于停止。":"安装或恢复后，到概览启动服务生效。"
+  $("coreInstall").disabled=busy||locked||!coreCandidate
+  $("coreReset").disabled=busy||locked||!installedCore
+  $("coreCurrent").textContent=installedCore===null?"未读取本地状态":installedCore?`已安装：${installedCore}${installedTun?"（支持 Root TUN）":mode==="tun"?"（旧版无 TUN 补丁，当前使用内置核心）":""}`:"使用内置核心"
+}
+async function coreAction(action){
+  if(busy)return
+  const install=action==="install",reset=action==="reset",check=action==="check"
+  if((install||reset)&&(!mode||online||paused))return
+  const candidate=coreCandidate
+  if(install&&(!candidate||!confirm(`从 GitHub ${coreRepo} 下载 concord-android-arm64？\n${candidate.tag} · ${bytes(candidate.size)}\nSHA-256：${candidate.sha256}\n该程序将以 Root 权限运行。仅在信任来源时确认安装。`)))return
+  if(reset&&(!installedCore||!confirm("移除自编译核心并恢复内置核心？")))return
+  const msg=$("coreMessage")
+  busy=true;buttons()
+  msg.textContent=check?"正在检查正式版…":install?"正在下载、校验并安装…":reset?"正在恢复内置核心…":"读取中…"
+  coreCandidate=null
+  $("coreCandidate").hidden=$("coreInstall").hidden=true
+  try{
+    // Allow for metadata (20s), asset download (180s) and local verification.
+    if(install)await run(ctl+`core-install ${candidate.tag} ${candidate.sha256}`,300000)
+    if(reset)await run(ctl+"core-reset")
+    installedCore=null
+    const data=JSON.parse(await run(ctl+(check?"core-check":"core-status")))
+    if(typeof data.installed!=="string")throw Error("核心状态无效")
+    installedCore=data.installed
+    installedTun=data.tun===true
+    if(check){
+      const {tag,sha256,size}=data
+      // Only pass strictly validated release identifiers to the Root shell bridge.
+      if(typeof tag!=="string"||!/^android-arm64-v[0-9]+\.[0-9]+\.[0-9]+(?:[+.-][0-9A-Za-z.-]+)?$/.test(tag)||
+         typeof sha256!=="string"||!/^[a-f0-9]{64}$/.test(sha256)||!Number.isSafeInteger(size)||size<=0)throw Error("正式版信息无效")
+      coreCandidate={tag,sha256,size}
+      $("coreCandidate").textContent=`最新正式版：${tag} · ${bytes(size)}\nSHA-256：${sha256}`
+      $("coreInstall").textContent=installedCore===tag?"重新安装":"下载并安装"
+      $("coreCandidate").hidden=$("coreInstall").hidden=false
+    }
+    msg.textContent=install?"安装完成":reset?"已恢复内置核心":check&&installedCore===data.tag?"已安装此版本":""
+  }catch(e){msg.textContent=e.message}
+  finally{busy=false;buttons()}
+}
+$("coreDetails").ontoggle=()=>{if($("coreDetails").open)coreAction("status")}
+$("coreCheck").onclick=()=>coreAction("check")
+$("coreInstall").onclick=()=>coreAction("install")
+$("coreReset").onclick=()=>coreAction("reset")
+
 function tuneFields(){
   const chosenMode=$("memMode").value
   $("thresholds").hidden=!["gentle","active"].includes(chosenMode)

@@ -17,7 +17,10 @@ hot_upgrade() {
   [ "$oldcode" -ge 1000 ] && [ "$newcode" -ge "$oldcode" ] || fail "Incompatible version"
   if [ ! -s mode ]; then "$M/internal/bin/subctl" state-export "$ROOT" "$R" || fail snapshot; fi
   read -r mode < mode || fail snapshot
-  hotfiles="internal webroot README.md action.sh service.sh uninstall.sh ctl.sh module.prop"
+  select_core "$mode" || fail "Core selection failed"
+  # README.md is distribution metadata; installers may remove it after customize.sh.
+  hotfiles="internal webroot action.sh service.sh uninstall.sh ctl.sh module.prop"
+  if [ -f "$live/README.md" ] && [ -f "$M/README.md" ]; then hotfiles="$hotfiles README.md"; fi
   for item in $hotfiles; do
     [ -e "$live/$item" ] && [ ! -L "$live/$item" ] &&
       [ -e "$M/$item" ] && [ ! -L "$M/$item" ] || fail "Incompatible layout: $item"
@@ -25,9 +28,13 @@ hot_upgrade() {
   for item in internal/bin/concord internal/bin/subctl ctl.sh; do [ -x "$M/$item" ] || fail "$item not executable"; done
   [ -s "$M/webroot/index.html" ] && [ -s "$M/internal/dashboard/index.html" ] || fail "Missing UI"
   (M=$live; load_scripts) || fail "Incomplete live scripts"
-  stage=$M; M=$live; B=$M/internal/bin/concord; was_online=0
+  stage=$M; M=$live; was_online=0
+  select_core "$mode" || fail "Core selection failed"
   [ ! -L "$live/.concord-hot" ] || fail "Unsafe live directory"
-  if alive; then was_online=1
+  # ctl.sh initially checked the staged executable, not the running live one.
+  if alive; then
+    [ ! -f paused ] || fail "已暂停接管，请先恢复或停止服务"
+    was_online=1
   elif [ -e running ] || [ -e pid ]; then
     stale=$(cat pid 2>/dev/null)
     case $stale in ""|*[!0-9]*) fail "Ambiguous service state";; esac
@@ -45,19 +52,27 @@ hot_upgrade() {
   # Exercise the copied scripts and data without overwriting the running cache.
   (
     trap - EXIT
-    M=$tmp/next; B=$M/internal/bin/concord; H=$tmp/cache
+    M=$tmp/next; H=$tmp/cache
+    select_core "$mode" || exit 1
     load_scripts && mkdir "$H" && stage_rules "$mode" && render "$mode" hot
   ) >"$L/check.log" 2>&1 || fail "New build failed preflight"
   if [ "$was_online" = 1 ]; then
     resume_old=1; finish
-    kill -0 "$pid" 2>/dev/null && fail "Core still stopping"
+    # A terminated Android process can remain a zombie until its parent reaps it.
+    # Verify executable identity rather than treating kill -0 as proof of liveness.
+    tries=0
+    stopped_exe=$(readlink -f "$B") || fail "Unknown core path"
+    while [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$stopped_exe" ]; do
+      [ "$tries" -lt 3 ] || fail "Core still stopping"
+      sleep 1; tries=$((tries+1))
+    done
   fi
   for item in $hotfiles; do
     mv "$live/$item" "$tmp/old/" && mv "$tmp/next/$item" "$live/" || exit 1
   done
   if [ "$was_online" = 1 ]; then
     starting=1
-    (trap - EXIT; start) && alive || fail "New core failed to start"
+    (trap - EXIT; start) && select_core "$mode" && alive || fail "New core failed to start"
   fi
   trap 'unlock "$operation"' EXIT
   rm -rf "$tmp"

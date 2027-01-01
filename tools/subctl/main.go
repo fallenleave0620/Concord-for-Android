@@ -66,6 +66,12 @@ func fetch(link, agent string) (string, *usage) {
 	return string(b), usage
 }
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "core-check" || os.Args[1] == "core-fetch") {
+		if err := coreCommand(os.Args[1:]); err != nil {
+			need(false, err.Error())
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "runtime-config" {
 		showRuntime()
 		return

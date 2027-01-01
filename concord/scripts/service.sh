@@ -90,6 +90,7 @@ launch() {
   fi
 }
 start() {
+  select_core "$mode"
   if alive; then echo "Already running ($pid)"; return 0; fi
   [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ] || fail disabled
   if [ "$mode" != mixed ]; then
@@ -113,7 +114,13 @@ start() {
   until alive && ready; do
     if ! kill -0 "$pid" 2>/dev/null || [ "$n" -ge 35 ]; then
       [ "$mode" != tproxy ] || echo "核心异常退出或 1053、7893、双栈 7894 监听未就绪，请检查端口和核心日志" >tproxy.error
-      service_event failed-core; finish; fail "Startup failed: $L/core.log"
+      service_event failed-core; finish
+      if core_trial && ! kill -0 "$pid" 2>/dev/null; then
+        core_commit "$previous" || fail "核心回退失败"
+        echo "新核心未就绪，已回退，正在重试"
+        start; return $?
+      fi
+      fail "Startup failed: $L/core.log"
     fi
     sleep 1; n=$((n+1))
   done
@@ -133,6 +140,7 @@ start() {
   launch watch-exec "$pid" </dev/null >>"$L/boot.log" 2>&1 &
   watcher=$!; sleep 1
   if ! kill -0 "$watcher" 2>/dev/null || ! alive; then service_event failed-watch; finish; fail "Monitor failed: $L/boot.log"; fi
+  if core_trial; then core_commit "$core_slot $core_tag${slot_cap:+ $slot_cap}" || echo "核心确认记录写入失败" >&2; fi
   service_event "ready-$mode"
   echo "Running $mode ($pid)"
 }
@@ -158,7 +166,7 @@ watch_core() {
 restart_service() {
   new=$mode
   if [ "$1" = mode ]; then new=$2; valid "$new"; fi
-  render "$new" preflight >"$L/check.log" 2>&1 || fail "Invalid config; previous service kept"
+  (select_core "$new" && render "$new" preflight) >"$L/check.log" 2>&1 || fail "Invalid config; previous service kept"
   prev=$mode; was=0; if alive; then was=1; fi
   finish
   echo "$new" > mode || fail mode

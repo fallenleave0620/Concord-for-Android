@@ -24,9 +24,15 @@ load_scripts() {
   . "$M/internal/scripts/diagnostics.sh" || return 1
 }
 load_scripts || fail "Incomplete control scripts"
+. "$M/internal/scripts/core.sh" || fail "Missing core helper"
+active_mode=
+if [ -s mode ]; then read -r active_mode < mode || active_mode=; fi
+select_core "$active_mode"
 
 # Diagnostics must work even when migration or snapshot export failed.
 case "${1:-}" in
+  core-status) core_status;;
+  core-check) core_check;;
   pressure) . "$M/internal/scripts/pressure.sh" || exit 1; pressure; exit $?;;
   net-info) net_info; exit $?;;
   autostart-get) exec "$M/internal/bin/subctl" autostart-get "$ROOT";;
@@ -44,6 +50,7 @@ esac
 if [ "$1" != hot-upgrade ] && [ "$1" != runtime-config ]; then
   if [ ! -s mode ]; then "$M/internal/bin/subctl" state-export "$ROOT" "$R" || exit 1; fi
   read -r mode < mode || exit 1
+  select_core "$mode"
 fi
 
 case "$1" in
@@ -112,9 +119,10 @@ if [ -f paused ] && alive; then
       fail "已暂停接管，请先恢复或停止服务";;
   esac
 fi
-case "$1" in start|restart|mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set)
+case "$1" in core-install|start|restart|mode|apps|sub-save|sub-update|sub-select|sub-delete|cn-update|cn-set)
   "$M/internal/bin/subctl" state-export "$ROOT" "$R" || exit 1
-  read -r mode < mode || exit 1;;
+  read -r mode < mode || exit 1
+  select_core "$mode";;
 esac
 case "$1" in
   runtime-config)
@@ -133,6 +141,7 @@ case "$1" in
   autostart-set)
     [ "$#" -eq 2 ] || fail "需要 true 或 false"
     "$M/internal/bin/subctl" autostart-set "$ROOT" "$2" || fail "无法保存开机自启设置";;
+  core-install|core-reset) core_change "$@";;
   hot-upgrade) hot_upgrade;;
   sub-save|sub-update|sub-select|sub-delete) sub_change "${1#sub-}" "$2";;
   cn-update|cn-set) cn_change "$@";;
@@ -168,7 +177,7 @@ case "$1" in
       D=$(mktemp -d "$R/check.XXXXXX") || exit 1
       trap 'rm -f "$D"/mode "$D"/secret "$D"/apps "$D"/cn.state "$D"/subs.json "$D"/profile.yaml "$D"/tuning.json "$D"/shared-dns "$D"/ipv6 "$D"/.state-revision "$D"/sub.body "$D"/sub.check.yaml; rmdir "$D"' EXIT
       cd "$D" && "$M/internal/bin/subctl" state-export "$ROOT" "$D" &&
-        read -r mode < mode && render "$mode" check
+        read -r mode < mode && select_core "$mode" && render "$mode" check
     ) >"$L/check.log" 2>&1 || fail "配置校验失败，请查看校验日志";;
   restart|mode) restart_service "$@";;
   *) fail "start | stop | restart | pause | resume | status | check | panel | mode tun|tproxy|redir|mixed";;

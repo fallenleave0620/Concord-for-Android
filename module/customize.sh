@@ -19,11 +19,12 @@ if [ -e "$D/.reset-request" ]; then
   ui_print "- Private archive: $D/backups/reset-*/previous/"
 fi
 ui_print "- Settings: $D/settings.yaml; local Clash profile: $D/config.yaml"
-# Only touch a previous live module when the manager installs into a separate staging tree.
+# ctl.sh runs via sh. An old 0644 entry point is not a first installation.
+# hot_upgrade itself checks the isolated manager staging path and both IDs.
 if [ ! -e "$D/.reset-request" ] && { [ "${BOOTMODE:-false}" = true ] || [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ]; } &&
-   [ -x /data/adb/modules/concord_root/ctl.sh ]; then
+   [ -f /data/adb/modules/concord_root/ctl.sh ]; then
   if /system/bin/sh "$MODPATH/ctl.sh" hot-upgrade >>"$D/logs/upgrade.log" 2>&1; then
-    ui_print "- Updated live. Reopen WebUI; no device reboot needed for this session."
+    ui_print "- Updated live. 已热升级，请重新打开 WebUI；管理器可能仍显示待重启，本次无需重启。"
   else
     ui_print "- Hot upgrade unavailable. Check $D/logs/upgrade.log and check.log; reboot for staged version."
   fi

@@ -22,13 +22,18 @@ const document={getElementById:$,createElement:element,createDocumentFragment:()
 }}
 const window={scrollTo(){},addEventListener(){}}
 let runtime="offline",status="Offline · tun",items={},autoBoot="true",ipv6="false",share="false",net="ipset：未知\nDNS：<未检测>",fail=""
+let installed=""
+const tag="android-arm64-v0.1.1+3-root-tun.1",sha256="a".repeat(64),release={tag,sha256,size:123456}
 const ksu=window.ksu={exec(cmd,options,cb){
   const op=cmd.split("ctl.sh ")[1];calls.push(op)
   if(op==="ipv6-set true"||op==="ipv6-set false")ipv6=op.split(" ")[1]
   if(op===fail)return window[cb](1,"","失败")
   if(op==="dns-share-set true"||op==="dns-share-set false")share=op.split(" ")[1]
   if(op.startsWith("autostart-set "))autoBoot=op.split(" ")[1]
+  if(op===`core-install ${tag} ${sha256}`)installed=tag
+  if(op==="core-reset")installed=""
   const output={status,"runtime-config":runtime,"network-summary":`${ipv6} ${share} deny 1 ${autoBoot}`,"dns-share-get":share,"net-info":net,"ipv6-get":ipv6,"cn-info":"01\n4000\n1200\n2026-12-31",
+    "core-check":JSON.stringify({installed,tun:installed===tag,...release}),"core-status":JSON.stringify({installed}),
     "tune-get":JSON.stringify({mode:"inherit",limit:0,margin:0,interval:300,tolerance:0}),
     pressure:JSON.stringify({rss:2048,peak:-1,available:4096,uptime:100,armed:3,gentle:2,active:0,eased:1,events:["压力缓解"]}),"sub-list":JSON.stringify({items,active:"1",fake:true}),metrics:"3720 2048",
     "app-labels":"org.a\t应用甲","list-apps":"deny\nold.missing\n--\norg.a 10002 user\norg.b 10002 system\nsys.low 99 system",
@@ -60,6 +65,19 @@ async function test(){
   const writes6=()=>calls.filter(op=>op.startsWith("ipv6-set"))
   assert(!$("ipv6").checked&&!$("ipv6").disabled);assert.match($("hint").textContent,/仅 IPv4/)
   status="Offline · tproxy";await $("refresh").onclick()
+  assert(!calls.some(op=>op.startsWith("core-")))
+  $("coreDetails").open=true;$("coreDetails").ontoggle();await tick()
+  assert.equal(calls.at(-1),"core-status");assert($("coreReset").disabled)
+  await $("coreCheck").onclick();assert.match($("coreCandidate").textContent,/SHA-256/);assert(!$("coreInstall").disabled)
+  const cmd=`core-install ${tag} ${sha256}`
+  context.confirm=text=>{assert(text.includes(sha256)&&text.includes("Root")&&text.includes("fallenleave0620/concord"));return false}
+  await $("coreInstall").onclick();assert(!calls.includes(cmd))
+  context.confirm=()=>true;await $("coreInstall").onclick()
+  assert(calls.includes(cmd));assert(!$("coreReset").disabled);assert($("coreCurrent").textContent.includes(tag))
+  await $("coreReset").onclick();assert(calls.includes("core-reset"));assert($("coreReset").disabled)
+  release.tag=tag+";id";await $("coreCheck").onclick();assert($("coreInstall").disabled);release.tag=tag
+  release.sha256=sha256+";id";await $("coreCheck").onclick();assert($("coreInstall").disabled);release.sha256=sha256
+  await $("coreCheck").onclick();fail="core-check";await $("coreCheck").onclick();assert($("coreInstall").disabled);fail=""
   assert($("cn6").checked&&$("cn6").disabled&&$("warnDNS").hidden)
   $("cn4").checked=true;$("cn4").onchange();await $("applyCN").onclick();assert(calls.includes("cn-set 11"))
   await toggle6(true);assert($("ipv6").checked&&$("cn6").checked&&!$("cn6").disabled&&!$("warnDNS").hidden)
@@ -100,6 +118,10 @@ async function test(){
   status="Online · tun · PID 42 · Paused"
   items={1:{host:"example.org",updated:"2026-12-30T00:00:00Z",settings:{Name:"示例"},count:5,usage:{used:0,total:100}}}
   await $("refresh").onclick();assert.equal($("pause").textContent,"恢复代理");assert.equal($("memory").textContent,"2 MiB")
+  installed="android-arm64-v0.1.1+3";await $("coreCheck").onclick();assert.match($("coreCurrent").textContent,/当前使用内置核心/)
+  installed=tag;await $("coreCheck").onclick();assert.match($("coreCurrent").textContent,/支持 Root TUN/)
+  assert($("coreInstall").disabled&&$("coreReset").disabled)
+  const before=calls.length;await $("coreInstall").onclick();await $("coreReset").onclick();assert.equal(calls.length,before)
   assert($("tuneSave").disabled);await $("tuneSave").onclick();assert.equal(saves().length,1)
   assert($("ipv6").disabled);await toggle6(true);assert.equal(writes6().length,2)
   assert($("dnsShare").disabled);await toggleShare(true);assert.equal(writesShare().length,3)

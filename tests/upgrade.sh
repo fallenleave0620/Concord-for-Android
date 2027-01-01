@@ -12,12 +12,14 @@ printf "%048d\n" 0 >"$D/secret"
 echo mixed > "$D/mode"; echo original > "$D/subs.json"
 sed "s|/data/adb|$sandbox|g; s|/system/bin/sh|/bin/sh|g" "$base/module/customize.sh" > install
 cat >stubs <<'EOF'
-alive(){ [ -s running ]; }
+alive(){ [ "$M" = "$sandbox/modules/concord_root" ] && [ -s running ]; }
 
-finish(){ rm -f running; pid=999999999; }
+# Simulate a recycled PID: kill -0 would succeed for a process that is not the core.
+finish(){ rm -f running; pid=$$; }
 start(){
   [ ! -e reject ] || grep -q old "$M/internal/bin/concord" || exit 1
-  cat "$M/README.md" >running
+  echo "$B" >selected
+  cat "$M/webroot/index.html" >running
 }
 EOF
 for dir in "$stage" "$live"; do
@@ -37,6 +39,9 @@ for dir in "$stage" "$live"; do
   chmod +x "$dir/ctl.sh" "$dir/internal/bin/concord" "$dir/internal/bin/subctl"
 done
 touch "$live/update"
+# Managers may strip the distribution README and leave shell entry points 0644.
+rm "$live/README.md" "$live/internal/scripts/core.sh"
+chmod 0644 "$live/ctl.sh"
 apply(){
   ( ARCH=arm64; API=35; BOOTMODE=true; MODPATH=$stage
     set_perm_recursive(){ :; }; set_perm(){ :; }; abort(){ exit 2; }; ui_print(){ echo "$*"; }
@@ -44,12 +49,14 @@ apply(){
   test ! -d "$D/lock" && test ! -d "$live/.concord-hot"
   test -e "$live/update" && test "$(cat "$D/subs.json")" = original
   grep -q new "$stage/internal/bin/concord"
+  if ! grep -Eq "Updated live|Hot upgrade unavailable" messages; then cat messages; exit 1; fi
 }
 sed -i s/1000/900/ "$live/module.prop"
 apply; grep -q unavailable messages; grep -q old "$live/internal/bin/concord"
 sed -i s/900/1000/ "$live/module.prop"
 touch "$live/disable"; apply; grep -q old "$live/internal/bin/concord"; rm "$live/disable"
 echo old > "$D/running"
+touch "$D/paused"; apply; grep -q unavailable messages; test "$(cat "$D/running")" = old; rm "$D/paused"
 mv "$live/internal" "$sandbox/previous"
 apply; grep -q unavailable messages; test "$(cat "$D/running")" = old
 mv "$sandbox/previous" "$live/internal"
@@ -58,7 +65,21 @@ for flag in invalid reject; do
   test "$(cat "$D/running")" = old; test "$(cat "$live/webroot/index.html")" = old
   grep -q old "$live/internal/bin/subctl"; rm "$D/$flag"
 done
-apply; grep -q "Updated live" messages; test "$(cat "$D/running")" = new
+apply; grep -q "Updated live" messages || { cat "$sandbox/concord-root/logs/upgrade.log"; exit 1; }
+test "$(cat "$D/running")" = new
 test "$(cat "$live/webroot/index.html")" = new; grep -q new "$live/internal/bin/subctl"
+# The active CLI lives outside both module trees. It must survive the swap and be
+# selected for both preflight and start, including TUN for patched slots only.
+cores=$sandbox/concord-root/cores; mkdir "$cores"
+printf '%s\n' '#!/bin/sh' '[ "$1" = -t ] && echo checked >cli-checked' >"$cores/a"
+chmod +x "$cores/a"; echo "a v1.2.3" >"$cores/active"
+apply; grep -q "Updated live" messages; test -s "$D/cli-checked"
+test "$(cat "$D/selected")" = "$cores/a"
+echo tun >"$D/mode"; rm "$D/cli-checked"
+apply; grep -q "Updated live" messages; test ! -e "$D/cli-checked"
+test "$(cat "$D/selected")" = "$live/internal/bin/concord"
+echo "a android-arm64-v0.1.1+3-root-tun.1 tun" >"$cores/active"
+apply; grep -q "Updated live" messages; test -s "$D/cli-checked"
+test "$(cat "$D/selected")" = "$cores/a"
 rm "$D/running"; apply; grep -q "Updated live" messages; test ! -f "$D/running"
 echo "PASS: staged upgrade, disabled, preflight, rollback, live WebUI, offline state"

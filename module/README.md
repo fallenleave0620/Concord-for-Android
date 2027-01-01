@@ -1,4 +1,4 @@
-# Concord for Android v1.0.5 · Android arm64 测试版
+# Concord for Android v1.0.6 · Android arm64 测试版
 
 在 KernelSU 的「概览」启动或暂停代理，在「订阅」合并节点，在「应用」设置黑白名单。需要排查连接问题时，到「更多」查看运行时配置、DNS 接管状态和脱敏日志。
 
@@ -55,11 +55,19 @@ apps:
 
 `config.yaml` 中的 `mode: rule` 是核心规则模式，不是模块接管模式。不要重复添加由模块生成的端口、面板、密钥、监听器和 TUN 字段。生成的运行配置不会写回本地 Clash 配置。
 
+## 更新 Concord 代理核心
+
+在「更多 → Concord 核心」手动检查 `fallenleave0620/concord` 的最新正式 Release。只使用 `android-arm64-v…` 下的 `concord-android-arm64`，不读取模块 Pre-release。需要设备 curl 能直接连接 GitHub；停止代理后若无法下载，原核心不会被替换。
+
+停止服务后核对来源、标签和 SHA-256，确认后才下载。模块会重新核对 GitHub 摘要、文件大小、Android arm64 ELF 和配置，再切换版本。摘要可检测文件损坏或检查后发生的变化，不是独立签名。新程序将以 Root 权限运行，只安装你信任的版本。
+
+四种模式均可使用带 Root TUN 补丁的正式版。安装前检查 `CONCORD_ROOT_TUN` 标记并按当前模式预检；缺少标记时保留原核心。已安装的旧版普通 CLI 仍可用于 TProxy、Redir、Mixed，切换到 TUN 时自动使用内置核心。首次使用新核心若进程退出或端口未就绪，将尝试回退并重启；网络规则、DNS 等故障请单独排查。也可停服后手动恢复内置。独立核心存放在用户数据的 `cores/`，同代升级保留，不纳入配置备份。
+
 ## 升级与恢复
 
 **从 v0.x 升级必须重启一次，旧配置不再自动导入。** 首次重启会把旧配置、订阅、名单、规则和缓存隔离到 `/data/adb/concord-root/backups/reset-*/previous/`，保留已有备份与独立日志。新配置默认 TUN，重新生成面板密钥，请重新添加订阅。安装前请另行备份；旧存档含敏感信息，不要分享或整目录回填。仅跨配置代次重置，同代小更新保留设置。重置失败请查看 `logs/boot.log`，保留存档，修复后重启重试。
 
-同布局版本仍可尝试热升级。程序目录 `/data/adb/modules/concord_root/` 由管理器更新；不要把手改配置存放在这里。
+同布局版本覆盖安装时会尝试热升级。安装前若已暂停接管，请先恢复或停止服务。安装输出出现 `Updated live` 后，关闭再打开 WebUI 即可；管理器可能仍提示待重启。出现 `Hot upgrade unavailable` 时请查看升级日志，再重启以启用暂存版本。程序目录 `/data/adb/modules/concord_root/` 由管理器更新；不要把手改配置存放在这里。
 
 ```text
 /data/adb/concord-root/
